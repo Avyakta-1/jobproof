@@ -3,8 +3,12 @@ package com.jobproof.app.ui.components
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -18,10 +22,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -34,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,13 +53,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.jobproof.app.data.PhotoStorage
 import com.jobproof.app.ui.theme.JPTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,19 +73,47 @@ fun SignaturePadSheet(
   title: String,
   initialName: String,
   nameLabel: String,
+  photoStorage: PhotoStorage,
   onDismiss: () -> Unit,
   onSave: (signerName: String, bitmap: Bitmap) -> Unit,
   onClearExisting: (() -> Unit)? = null
 ) {
   val colors = JPTheme.colors
+  val scope = rememberCoroutineScope()
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
   var signerName by remember { mutableStateOf(initialName) }
   val strokes = remember { mutableStateListOf<List<Offset>>() }
   var currentStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
+  var uploadedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+  var isProcessingUpload by remember { mutableStateOf(false) }
   var padSize by remember { mutableStateOf(IntSize.Zero) }
 
+  val uploadLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.PickVisualMedia()
+  ) { uri ->
+    if (uri != null) {
+      isProcessingUpload = true
+      scope.launch {
+        val processed = withContext(Dispatchers.IO) {
+          photoStorage.processUploadedSignature(uri)
+        }
+        if (processed != null) {
+          strokes.clear()
+          currentStroke = emptyList()
+          uploadedBitmap?.recycle()
+          uploadedBitmap = processed
+        }
+        isProcessingUpload = false
+      }
+    }
+  }
+
   ModalBottomSheet(
-    onDismissRequest = onDismiss,
+    onDismissRequest = {
+      uploadedBitmap?.recycle()
+      onDismiss()
+    },
     sheetState = sheetState,
     containerColor = colors.background,
     dragHandle = {
@@ -106,7 +150,10 @@ fun SignaturePadSheet(
           color = colors.accent,
           modifier = Modifier
             .clip(CircleShape)
-            .clickable(onClick = onDismiss)
+            .clickable {
+              uploadedBitmap?.recycle()
+              onDismiss()
+            }
             .padding(horizontal = 8.dp, vertical = 6.dp)
         )
       }
@@ -132,7 +179,7 @@ fun SignaturePadSheet(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Crisp white paper canvas for clean PDF signatures
+      // Crisp white paper canvas for drawing OR previewing an uploaded signature
       Surface(
         modifier = Modifier
           .fillMaxWidth()
@@ -141,32 +188,85 @@ fun SignaturePadSheet(
         color = Color.White,
         border = BorderStroke(0.8.dp, colors.separator)
       ) {
+        val uploaded = uploadedBitmap
         Box(
           modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { padSize = it }
-            .pointerInput(Unit) {
-              detectDragGestures(
-                onDragStart = { start -> currentStroke = listOf(start) },
-                onDrag = { change, _ ->
-                  change.consume()
-                  currentStroke = currentStroke + change.position
-                },
-                onDragEnd = {
-                  if (currentStroke.size > 1) strokes.add(currentStroke)
-                  currentStroke = emptyList()
-                },
-                onDragCancel = { currentStroke = emptyList() }
+            .then(
+              if (uploaded == null) {
+                Modifier.pointerInput(Unit) {
+                  detectDragGestures(
+                    onDragStart = { start -> currentStroke = listOf(start) },
+                    onDrag = { change, _ ->
+                      change.consume()
+                      currentStroke = currentStroke + change.position
+                    },
+                    onDragEnd = {
+                      if (currentStroke.size > 1) strokes.add(currentStroke)
+                      currentStroke = emptyList()
+                    },
+                    onDragCancel = { currentStroke = emptyList() }
+                  )
+                }
+              } else Modifier
+            )
+        ) {
+          when {
+            isProcessingUpload -> {
+              Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally
+              ) {
+                CircularProgressIndicator(
+                  color = colors.accent,
+                  strokeWidth = 2.5.dp,
+                  modifier = Modifier.size(26.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                  text = "Cleaning background…",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color(0xFF63636A)
+                )
+              }
+            }
+            uploaded != null -> {
+              Image(
+                bitmap = uploaded.asImageBitmap(),
+                contentDescription = "Uploaded signature preview",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                  .fillMaxSize()
+                  .padding(horizontal = 24.dp, vertical = 28.dp)
               )
             }
-        ) {
-          if (strokes.isEmpty() && currentStroke.isEmpty()) {
-            Text(
-              text = "Sign here with your finger",
-              style = MaterialTheme.typography.bodyLarge,
-              color = Color(0xFFB5B5BC),
-              modifier = Modifier.align(Alignment.Center)
-            )
+            else -> {
+              if (strokes.isEmpty() && currentStroke.isEmpty()) {
+                Text(
+                  text = "Sign here or upload an image",
+                  style = MaterialTheme.typography.bodyLarge,
+                  color = Color(0xFFB5B5BC),
+                  modifier = Modifier.align(Alignment.Center)
+                )
+              }
+              Canvas(modifier = Modifier.fillMaxSize()) {
+                fun drawLine(pts: List<Offset>) {
+                  if (pts.size < 2) return
+                  val path = Path().apply {
+                    moveTo(pts.first().x, pts.first().y)
+                    pts.drop(1).forEach { lineTo(it.x, it.y) }
+                  }
+                  drawPath(
+                    path = path,
+                    color = Color(0xFF111114),
+                    style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                  )
+                }
+                strokes.forEach { drawLine(it) }
+                drawLine(currentStroke)
+              }
+            }
           }
 
           // Subtle baseline
@@ -174,27 +274,10 @@ fun SignaturePadSheet(
             modifier = Modifier
               .align(Alignment.BottomCenter)
               .fillMaxWidth()
-              .padding(horizontal = 24.dp, vertical = 42.dp)
+              .padding(horizontal = 24.dp, vertical = 34.dp)
               .height(1.dp)
               .background(Color(0xFFE5E5EA))
           )
-
-          Canvas(modifier = Modifier.fillMaxSize()) {
-            fun drawLine(pts: List<Offset>) {
-              if (pts.size < 2) return
-              val path = Path().apply {
-                moveTo(pts.first().x, pts.first().y)
-                pts.drop(1).forEach { lineTo(it.x, it.y) }
-              }
-              drawPath(
-                path = path,
-                color = Color(0xFF111114),
-                style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-              )
-            }
-            strokes.forEach { drawLine(it) }
-            drawLine(currentStroke)
-          }
         }
       }
 
@@ -205,13 +288,47 @@ fun SignaturePadSheet(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
+        Surface(
+          shape = CircleShape,
+          color = colors.accentSoft,
+          onClick = {
+            uploadLauncher.launch(
+              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+          }
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Upload,
+              contentDescription = null,
+              tint = colors.accent,
+              modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = if (uploadedBitmap != null) "Replace Image" else "Upload Image",
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+              color = colors.accent
+            )
+          }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+          val hasContent = strokes.isNotEmpty() || uploadedBitmap != null
           Text(
             text = "Clear",
             style = MaterialTheme.typography.labelLarge,
-            color = if (strokes.isNotEmpty()) colors.destructive else colors.labelTertiary,
+            color = if (hasContent) colors.destructive else colors.labelTertiary,
             modifier = Modifier
-              .clickable(enabled = strokes.isNotEmpty()) { strokes.clear() }
+              .clickable(enabled = hasContent) {
+                strokes.clear()
+                currentStroke = emptyList()
+                uploadedBitmap?.recycle()
+                uploadedBitmap = null
+              }
               .padding(vertical = 4.dp)
           )
           if (onClearExisting != null) {
@@ -220,16 +337,28 @@ fun SignaturePadSheet(
               style = MaterialTheme.typography.labelLarge,
               color = colors.destructive,
               modifier = Modifier
-                .clickable(onClick = onClearExisting)
+                .clickable {
+                  uploadedBitmap?.recycle()
+                  onClearExisting()
+                }
                 .padding(vertical = 4.dp)
             )
           }
         }
       }
 
-      Spacer(modifier = Modifier.height(16.dp))
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = "Tip: Upload a photo of your signature on white paper — JobProof automatically removes the background.",
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.labelSecondary
+      )
 
-      val canSave = strokes.isNotEmpty() && padSize.width > 0 && padSize.height > 0
+      Spacer(modifier = Modifier.height(14.dp))
+
+      val canSave = !isProcessingUpload && (
+        uploadedBitmap != null || (strokes.isNotEmpty() && padSize.width > 0 && padSize.height > 0)
+        )
       Surface(
         modifier = Modifier
           .fillMaxWidth()
@@ -238,7 +367,10 @@ fun SignaturePadSheet(
         color = if (canSave) colors.accent else colors.surfaceSubtle,
         onClick = {
           if (!canSave) return@Surface
-          val bmp = renderSignatureBitmap(strokes.toList(), padSize)
+          val bmp = uploadedBitmap?.let { it.copy(Bitmap.Config.ARGB_8888, false) }
+            ?: renderSignatureBitmap(strokes.toList(), padSize)
+          uploadedBitmap?.recycle()
+          uploadedBitmap = null
           onSave(signerName.trim(), bmp)
         }
       ) {

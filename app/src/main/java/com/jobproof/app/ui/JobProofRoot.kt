@@ -778,6 +778,7 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
                 job = job,
                 photos = photosByJob[job.id].orEmpty(),
                 profile = profile,
+                photoStorage = viewModel.photoStorage,
                 pdfGenerator = viewModel.pdfGenerator,
                 onBack = { route = Route.JobDetail(job.id) },
                 onSaveSignature = { role, name, bmp ->

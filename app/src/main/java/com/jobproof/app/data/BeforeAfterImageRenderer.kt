@@ -131,7 +131,7 @@ class BeforeAfterImageRenderer(private val photoStorage: PhotoStorage) {
       if (cropped !== raw) cropped.recycle()
       raw.recycle()
 
-      if (includeTimestamp && photo != null) {
+      if (includeTimestamp) {
         val barH = 54f
         canvas.drawRect(
           rect.left, rect.bottom - barH, rect.right, rect.bottom,

@@ -135,6 +135,106 @@ class PhotoStorage(private val context: Context) {
     runCatching { File(path).delete() }
   }
 
+  /**
+   * Loads a user-uploaded signature image (e.g. photo of ink on white paper),
+   * converts light backgrounds to transparent alpha, and trims empty margins
+   * so it blends cleanly onto PDF report signature lines.
+   */
+  fun processUploadedSignature(uri: Uri): Bitmap? {
+    val tempFile = createTempCameraFile()
+    return try {
+      context.contentResolver.openInputStream(uri)?.use { input ->
+        FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+      } ?: return null
+      val orientation = readExifOrientation(tempFile)
+      val raw = decodeSampled(tempFile, maxEdge = 1000)
+        ?.let { rotateBitmap(it, orientation) }
+        ?: return null
+      val cleaned = removeLightPaperBackgroundAndTrim(raw)
+      if (cleaned !== raw) raw.recycle()
+      cleaned
+    } catch (_: Exception) {
+      null
+    } finally {
+      tempFile.delete()
+    }
+  }
+
+  private fun removeLightPaperBackgroundAndTrim(source: Bitmap): Bitmap {
+    val w = source.width
+    val h = source.height
+    val pixels = IntArray(w * h)
+    source.getPixels(pixels, 0, w, 0, 0, w, h)
+
+    // Estimate background luminance from corners to handle warm/grey paper photos
+    val cornerSamples = listOf(
+      pixels[0],
+      pixels[w - 1],
+      pixels[(h - 1) * w],
+      pixels[h * w - 1]
+    )
+    val bgLum = cornerSamples.map { c ->
+      val r = android.graphics.Color.red(c)
+      val g = android.graphics.Color.green(c)
+      val b = android.graphics.Color.blue(c)
+      0.299 * r + 0.587 * g + 0.114 * b
+    }.average()
+
+    val isPaperPhoto = bgLum > 160.0
+    var minX = w
+    var minY = h
+    var maxX = -1
+    var maxY = -1
+
+    for (y in 0 until h) {
+      val row = y * w
+      for (x in 0 until w) {
+        val px = pixels[row + x]
+        val a = android.graphics.Color.alpha(px)
+        val r = android.graphics.Color.red(px)
+        val g = android.graphics.Color.green(px)
+        val b = android.graphics.Color.blue(px)
+        val lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+        val outPixel = if (isPaperPhoto) {
+          val thresholdHigh = (bgLum * 0.88).coerceIn(170.0, 235.0)
+          val thresholdLow = (bgLum * 0.55).coerceIn(85.0, 165.0)
+          when {
+            a < 25 || lum >= thresholdHigh -> android.graphics.Color.TRANSPARENT
+            lum <= thresholdLow -> android.graphics.Color.argb(255, r.coerceAtMost(45), g.coerceAtMost(45), b.coerceAtMost(55))
+            else -> {
+              val alpha = (((thresholdHigh - lum) / (thresholdHigh - thresholdLow)) * 255.0).toInt().coerceIn(0, 255)
+              android.graphics.Color.argb(alpha, r.coerceAtMost(60), g.coerceAtMost(60), b.coerceAtMost(70))
+            }
+          }
+        } else {
+          // Already transparent PNG signature
+          px
+        }
+        pixels[row + x] = outPixel
+        if (android.graphics.Color.alpha(outPixel) > 30) {
+          if (x < minX) minX = x
+          if (x > maxX) maxX = x
+          if (y < minY) minY = y
+          if (y > maxY) maxY = y
+        }
+      }
+    }
+
+    val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    full.setPixels(pixels, 0, w, 0, 0, w, h)
+
+    if (maxX <= minX || maxY <= minY) return full
+    val pad = 14
+    val cx = (minX - pad).coerceAtLeast(0)
+    val cy = (minY - pad).coerceAtLeast(0)
+    val cw = ((maxX + pad).coerceAtMost(w - 1) - cx + 1).coerceAtLeast(1)
+    val ch = ((maxY + pad).coerceAtMost(h - 1) - cy + 1).coerceAtLeast(1)
+    val trimmed = Bitmap.createBitmap(full, cx, cy, cw, ch)
+    if (trimmed !== full) full.recycle()
+    return trimmed
+  }
+
   fun loadThumbnail(path: String): Bitmap? {
     thumbCache.get(path)?.let { if (!it.isRecycled) return it }
     val file = File(path)

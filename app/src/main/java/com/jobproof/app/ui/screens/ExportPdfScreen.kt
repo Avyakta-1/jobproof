@@ -65,6 +65,7 @@ import com.jobproof.app.data.PdfLayout
 import com.jobproof.app.data.PdfQuality
 import com.jobproof.app.data.PdfReportGenerator
 import com.jobproof.app.data.PhotoItem
+import com.jobproof.app.data.PhotoStorage
 import com.jobproof.app.ui.components.AppleSegmentedControl
 import com.jobproof.app.ui.components.HairlineDivider
 import com.jobproof.app.ui.components.InsetGroupedCard
@@ -81,6 +82,7 @@ fun ExportPdfScreen(
   job: Job,
   photos: List<PhotoItem>,
   profile: BusinessProfile,
+  photoStorage: PhotoStorage,
   pdfGenerator: PdfReportGenerator,
   onBack: () -> Unit,
   onSaveSignature: (role: String, signerName: String, bitmap: Bitmap) -> Unit,
@@ -94,6 +96,7 @@ fun ExportPdfScreen(
   var layout by remember { mutableStateOf(PdfLayout.BEFORE_AFTER) }
   var quality by remember { mutableStateOf(profile.qualityEnum) }
   var paperSize by remember { mutableStateOf(profile.paperSizeEnum) }
+  var includeCoverPage by remember { mutableStateOf(true) }
   var burnTimestamp by remember { mutableStateOf(profile.burnTimestampOnExport) }
   var includeLocation by remember { mutableStateOf(profile.includeLocationInReport) }
   var showFooter by remember { mutableStateOf(profile.showFooterCredit) }
@@ -105,11 +108,12 @@ fun ExportPdfScreen(
   var isRendering by remember { mutableStateOf(false) }
   var lastPdfFile by remember { mutableStateOf<File?>(null) }
 
-  val options = remember(layout, quality, paperSize, burnTimestamp, includeLocation, showFooter) {
+  val options = remember(layout, quality, paperSize, includeCoverPage, burnTimestamp, includeLocation, showFooter) {
     PdfExportOptions(
       layout = layout,
       quality = quality,
       paperSize = paperSize,
+      includeCoverPage = includeCoverPage,
       burnTimestamp = burnTimestamp,
       includeLocation = includeLocation,
       showFooterCredit = showFooter
@@ -319,6 +323,13 @@ fun ExportPdfScreen(
             SectionHeader("Include in Report")
             InsetGroupedCard {
               ToggleRow(
+                title = "Executive cover page",
+                subtitle = "Hero photo, scorecard & color-coded room overview",
+                checked = includeCoverPage,
+                onCheckedChange = { includeCoverPage = it }
+              )
+              HairlineDivider(16)
+              ToggleRow(
                 title = "Date & time stamp on photos",
                 checked = burnTimestamp,
                 onCheckedChange = { burnTimestamp = it }
@@ -422,6 +433,7 @@ fun ExportPdfScreen(
         job.clientSignerName.ifBlank { job.clientName }
       },
       nameLabel = if (isProvider) "Your name" else "Client or tenant name",
+      photoStorage = photoStorage,
       onDismiss = { activeSignatureRole = null },
       onSave = { name, bmp ->
         onSaveSignature(sigRole, name, bmp)

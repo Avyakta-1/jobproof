@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -15,6 +16,7 @@ data class PdfExportOptions(
   val layout: PdfLayout = PdfLayout.BEFORE_AFTER,
   val quality: PdfQuality = PdfQuality.STANDARD,
   val paperSize: PaperSize = PaperSize.A4,
+  val includeCoverPage: Boolean = true,
   val burnTimestamp: Boolean = true,
   val includeLocation: Boolean = true,
   val showFooterCredit: Boolean = true
@@ -22,17 +24,18 @@ data class PdfExportOptions(
 
 class PdfReportGenerator(private val photoStorage: PhotoStorage) {
 
-  private val pageMargin = 36f
-  private val footerHeight = 28f
+  private val pageMargin = 38f
+  private val footerHeight = 30f
 
   private val accentColor = Color.rgb(10, 132, 255)
   private val inkPrimary = Color.rgb(18, 18, 22)
-  private val inkSecondary = Color.rgb(108, 108, 114)
-  private val borderColor = Color.rgb(225, 227, 232)
+  private val inkSecondary = Color.rgb(99, 99, 106)
+  private val inkMuted = Color.rgb(142, 142, 147)
+  private val borderColor = Color.rgb(224, 226, 232)
   private val cardBg = Color.rgb(245, 246, 249)
-  private val beforeBg = Color.rgb(255, 149, 0)
-  private val afterBg = Color.rgb(52, 199, 89)
-  private val issueBg = Color.rgb(255, 59, 48)
+  private val beforeBg = Color.rgb(224, 122, 0)
+  private val afterBg = Color.rgb(30, 158, 73)
+  private val issueBg = Color.rgb(217, 45, 32)
   private val detailBg = Color.rgb(10, 132, 255)
 
   fun generateReport(
@@ -44,15 +47,57 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
     val fileName = "${FormatUtils.safeFileName(job.title)}_${options.layout.name.lowercase()}.pdf"
     val outFile = File(photoStorage.exportsDir(), fileName)
 
+    // Pass 1: Fast dry-run count to compute exact totalPages for "Page X of Y" audit footers
+    val totalPages = renderDocument(
+      job = job,
+      photos = photos,
+      profile = profile,
+      options = options,
+      totalPagesKnown = 0,
+      pdf = null
+    )
+
+    // Pass 2: Full vector + image PDF render
     val pdf = PdfDocument()
+    renderDocument(
+      job = job,
+      photos = photos,
+      profile = profile,
+      options = options,
+      totalPagesKnown = totalPages,
+      pdf = pdf
+    )
+
+    FileOutputStream(outFile).use { pdf.writeTo(it) }
+    pdf.close()
+    return outFile
+  }
+
+  private fun renderDocument(
+    job: Job,
+    photos: List<PhotoItem>,
+    profile: BusinessProfile,
+    options: PdfExportOptions,
+    totalPagesKnown: Int,
+    pdf: PdfDocument?
+  ): Int {
     val pageW = options.paperSize.widthPt
     val pageH = options.paperSize.heightPt
     val contentW = pageW - pageMargin * 2
     val maxY = pageH - pageMargin - footerHeight
 
-    val state = Pager(pdf, pageW, pageH, job, profile, options)
-    state.startNewPage()
-    state.y = drawReportHeader(state.canvas, contentW, pageW, job, photos, profile, options)
+    val state = Pager(pdf, pageW, pageH, job, profile, options, totalPagesKnown)
+
+    if (options.includeCoverPage) {
+      state.startNewPage(isCover = true)
+      if (state.canvas != null) {
+        drawExecutiveCoverPage(state.canvas!!, pageW, pageH, contentW, job, photos, profile, options)
+      }
+      state.startNewPage(isCover = false)
+    } else {
+      state.startNewPage(isCover = false)
+      state.y = drawCompactHeader(state.canvas, contentW, pageW, job, photos, profile, options)
+    }
 
     when (options.layout) {
       PdfLayout.BEFORE_AFTER -> renderBeforeAfter(state, contentW, maxY, job, photos, options)
@@ -62,9 +107,326 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
 
     drawSignatureBlockIfPresent(state, contentW, maxY, job)
     state.finishCurrentPage()
-    FileOutputStream(outFile).use { pdf.writeTo(it) }
-    pdf.close()
-    return outFile
+    return state.pageNumber
+  }
+
+  private fun drawExecutiveCoverPage(
+    canvas: Canvas,
+    pageW: Int,
+    pageH: Int,
+    contentW: Float,
+    job: Job,
+    photos: List<PhotoItem>,
+    profile: BusinessProfile,
+    options: PdfExportOptions
+  ) {
+    // Crisp top accent ribbon
+    canvas.drawRect(0f, 0f, pageW.toFloat(), 7f, Paint().apply { color = accentColor })
+
+    var y = pageMargin + 10f
+
+    // Brand Row: Logo + Business Name + Date
+    var textStart = pageMargin
+    val logoSize = 44f
+    val logoBmp = profile.logoPath?.let { path ->
+      val f = File(path)
+      if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+    }
+    if (logoBmp != null) {
+      val dst = RectF(pageMargin, y, pageMargin + logoSize, y + logoSize)
+      canvas.save()
+      canvas.clipPath(Path().apply { addRoundRect(dst, 10f, 10f, Path.Direction.CW) })
+      val cropped = PhotoStorage.centerCropToRect(logoBmp, dst.width(), dst.height())
+      canvas.drawBitmap(cropped, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+      if (cropped !== logoBmp) cropped.recycle()
+      logoBmp.recycle()
+      canvas.restore()
+      textStart += logoSize + 12f
+    }
+
+    val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = accentColor
+      textSize = 11f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    canvas.drawText(
+      profile.businessName.ifBlank { "JOBPROOF" }.uppercase(),
+      textStart,
+      y + 18f,
+      brandPaint
+    )
+    if (profile.contactLine.isNotBlank()) {
+      val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = inkSecondary
+        textSize = 9f
+      }
+      canvas.drawText(profile.contactLine, textStart, y + 32f, contactPaint)
+    }
+
+    val rightMeta = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = inkSecondary
+      textSize = 9f
+      textAlign = Paint.Align.RIGHT
+    }
+    canvas.drawText(options.layout.title.uppercase(), pageW - pageMargin, y + 18f, rightMeta)
+    canvas.drawText(FormatUtils.shortDate(System.currentTimeMillis()), pageW - pageMargin, y + 32f, rightMeta)
+
+    y += 66f
+
+    // Report Type Kicker + Large Title
+    val kickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = inkMuted
+      textSize = 9.5f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    canvas.drawText("PHOTO PROOF & INSPECTION REPORT", pageMargin, y, kickerPaint)
+    y += 30f
+
+    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = inkPrimary
+      textSize = 27f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    val titleLines = wrapLines(job.title, contentW, 2, titlePaint)
+    titleLines.forEachIndexed { idx, line ->
+      canvas.drawText(line, pageMargin, y + idx * 31f, titlePaint)
+    }
+    y += titleLines.size * 31f + 10f
+
+    // Hero Photo (prefers latest AFTER photo, falls back to latest photo)
+    val heroPhoto = photos.lastOrNull { it.tag == PhotoTag.AFTER } ?: photos.lastOrNull()
+    val heroH = 216f
+    if (heroPhoto != null) {
+      val heroRect = RectF(pageMargin, y, pageMargin + contentW, y + heroH)
+      val raw = photoStorage.loadFullBitmap(heroPhoto.filePath, maxEdge = options.quality.maxEdgePx)
+      if (raw != null) {
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(heroRect, 12f, 12f, Path.Direction.CW) })
+        val cropped = PhotoStorage.centerCropToRect(raw, heroRect.width(), heroRect.height())
+        canvas.drawBitmap(cropped, null, heroRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        if (cropped !== raw) cropped.recycle()
+        raw.recycle()
+        canvas.restore()
+      }
+      canvas.drawRoundRect(heroRect, 12f, 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = borderColor
+        style = Paint.Style.STROKE
+        strokeWidth = 0.7f
+      })
+      y += heroH + 18f
+    }
+
+    // Executive Metadata Grid Card
+    val metaRows = buildList {
+      if (job.clientName.isNotBlank()) add("Client / Tenant" to job.clientName)
+      if (job.address.isNotBlank()) add("Site Address" to job.address)
+      add("Job Date" to FormatUtils.shortDate(job.createdAt))
+      add("Report Generated" to FormatUtils.dateTimeStamp(System.currentTimeMillis()))
+      if (job.signedAt != null && (!job.providerSignaturePath.isNullOrBlank() || !job.clientSignaturePath.isNullOrBlank())) {
+        add("Sign-Off Date" to FormatUtils.shortDate(job.signedAt))
+      }
+    }
+    val metaCardH = 18f + metaRows.size * 17f
+    val metaRect = RectF(pageMargin, y, pageMargin + contentW, y + metaCardH)
+    canvas.drawRoundRect(metaRect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg })
+    canvas.drawRoundRect(metaRect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = borderColor
+      style = Paint.Style.STROKE
+      strokeWidth = 0.7f
+    })
+
+    val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = inkSecondary
+      textSize = 9f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = inkPrimary
+      textSize = 9.5f
+    }
+    metaRows.forEachIndexed { idx, (k, v) ->
+      val ry = y + 22f + idx * 17f
+      canvas.drawText(k, pageMargin + 14f, ry, keyPaint)
+      drawSingleLineElided(canvas, v, pageMargin + 118f, ry, contentW - 134f, valPaint)
+    }
+    y += metaCardH + 16f
+
+    // At-a-Glance Scorecard Matrix (4 crisp KPI boxes)
+    val kpiGap = 10f
+    val kpiW = (contentW - kpiGap * 3f) / 4f
+    val kpiH = 54f
+    val kpis = listOf(
+      Triple(photos.size.toString(), "TOTAL PHOTOS", inkPrimary),
+      Triple(
+        "${photos.count { it.tag == PhotoTag.BEFORE }} / ${photos.count { it.tag == PhotoTag.AFTER }}",
+        "BEFORE / AFTER",
+        afterBg
+      ),
+      Triple(photos.count { it.tag == PhotoTag.ISSUE }.toString(), "ISSUES", issueBg),
+      Triple(job.rooms.size.toString(), "SECTIONS", accentColor)
+    )
+    kpis.forEachIndexed { idx, (num, label, kpiColor) ->
+      val left = pageMargin + idx * (kpiW + kpiGap)
+      val r = RectF(left, y, left + kpiW, y + kpiH)
+      canvas.drawRoundRect(r, 9f, 9f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.WHITE })
+      canvas.drawRoundRect(r, 9f, 9f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = borderColor
+        style = Paint.Style.STROKE
+        strokeWidth = 0.8f
+      })
+      val nPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = kpiColor
+        textSize = 18f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+      }
+      val lPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = inkMuted
+        textSize = 6.8f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+      }
+      canvas.drawText(num, r.centerX(), r.top + 28f, nPaint)
+      canvas.drawText(label, r.centerX(), r.top + 43f, lPaint)
+    }
+    y += kpiH + 18f
+
+    // Room Summary Table (color-coded badges, sorted with ISSUE rooms first!)
+    val orderedRooms = job.rooms.sortedBy {
+      when (job.roomConditions[it]) {
+        RoomCondition.ISSUE -> 0
+        RoomCondition.FAIR -> 1
+        RoomCondition.FIXED -> 2
+        RoomCondition.GOOD -> 3
+        null -> 4
+      }
+    }
+    val roomLimitY = pageH - pageMargin - footerHeight - 16f
+    if (orderedRooms.isNotEmpty() && y + 40f < roomLimitY) {
+      val hdrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = inkPrimary
+        textSize = 10f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+      }
+      canvas.drawText("SECTION OVERVIEW", pageMargin, y + 6f, hdrPaint)
+      y += 14f
+
+      for (room in orderedRooms) {
+        if (y + 22f > roomLimitY) break
+        val rowCount = photos.count { it.room == room }
+        val cond = job.roomConditions[room]
+        canvas.drawLine(pageMargin, y, pageMargin + contentW, y, Paint().apply { color = borderColor; strokeWidth = 0.5f })
+
+        val rNamePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkPrimary; textSize = 9.2f }
+        val rCntPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkSecondary; textSize = 8.6f; textAlign = Paint.Align.RIGHT }
+        canvas.drawText(room, pageMargin + 4f, y + 14.5f, rNamePaint)
+
+        val rightEdge = if (cond != null) pageMargin + contentW - 62f else pageMargin + contentW - 4f
+        canvas.drawText("$rowCount ${if (rowCount == 1) "photo" else "photos"}", rightEdge, y + 14.5f, rCntPaint)
+
+        if (cond != null) {
+          drawStatusPill(canvas, pageMargin + contentW - 52f, y + 4f, 48f, cond.shortLabel, conditionColor(cond))
+        }
+        y += 22f
+      }
+      canvas.drawLine(pageMargin, y, pageMargin + contentW, y, Paint().apply { color = borderColor; strokeWidth = 0.5f })
+    }
+
+    if (job.notes.isNotBlank() && y + 36f < roomLimitY) {
+      y += 12f
+      val noteLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = inkSecondary
+        textSize = 8.2f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+      }
+      val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = inkPrimary
+        textSize = 9.2f
+      }
+      canvas.drawText("SUMMARY NOTES", pageMargin, y + 6f, noteLabel)
+      drawWrappedText(canvas, job.notes, pageMargin, y + 20f, contentW, 12.5f, 3, notePaint)
+    }
+  }
+
+  private fun drawCompactHeader(
+    canvas: Canvas?,
+    contentW: Float,
+    pageW: Int,
+    job: Job,
+    photos: List<PhotoItem>,
+    profile: BusinessProfile,
+    options: PdfExportOptions
+  ): Float {
+    val lines = buildList {
+      if (job.clientName.isNotBlank()) add("Client" to job.clientName)
+      if (job.address.isNotBlank()) add("Location" to job.address)
+      add("Date" to FormatUtils.shortDate(job.createdAt))
+      val counts = "${photos.size} photos · " +
+        "${photos.count { it.tag == PhotoTag.BEFORE }} before · " +
+        "${photos.count { it.tag == PhotoTag.AFTER }} after" +
+        photos.count { it.tag == PhotoTag.ISSUE }.takeIf { it > 0 }?.let { " · $it issues" }.orEmpty()
+      add("Summary" to counts)
+    }
+    val hasLogo = !profile.logoPath.isNullOrBlank() && File(profile.logoPath).exists()
+    val cardH = 16f + lines.size * 15f
+    val totalH = (if (hasLogo) 46f else 36f) + (if (job.title.length > 36) 52f else 32f) + cardH + 14f +
+      (if (job.notes.isNotBlank()) 28f else 0f) + 18f
+    if (canvas == null) return pageMargin + totalH
+
+    var y = pageMargin
+    var textStart = pageMargin
+    if (hasLogo) {
+      val logoBmp = BitmapFactory.decodeFile(File(profile.logoPath!!).absolutePath)
+      if (logoBmp != null) {
+        val dst = RectF(pageMargin, y, pageMargin + 38f, y + 38f)
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(dst, 8f, 8f, Path.Direction.CW) })
+        val cropped = PhotoStorage.centerCropToRect(logoBmp, dst.width(), dst.height())
+        canvas.drawBitmap(cropped, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        if (cropped !== logoBmp) cropped.recycle()
+        logoBmp.recycle()
+        canvas.restore()
+        textStart += 48f
+      }
+    }
+
+    val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = accentColor
+      textSize = 9.5f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    canvas.drawText(profile.businessName.ifBlank { "JOBPROOF REPORT" }.uppercase(), textStart, y + 14f, brandPaint)
+    if (profile.contactLine.isNotBlank()) {
+      canvas.drawText(profile.contactLine, textStart, y + 27f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkSecondary; textSize = 8.5f })
+    }
+    val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkSecondary; textSize = 9f; textAlign = Paint.Align.RIGHT }
+    canvas.drawText(FormatUtils.shortDate(System.currentTimeMillis()), pageW - pageMargin, y + 14f, rightPaint)
+    canvas.drawText(options.layout.title, pageW - pageMargin, y + 27f, rightPaint)
+
+    y += if (hasLogo) 46f else 36f
+    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkPrimary; textSize = 22f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+    drawWrappedText(canvas, job.title, pageMargin, y + 18f, contentW, 24f, 2, titlePaint)
+    y += if (job.title.length > 36) 52f else 32f
+
+    val cardRect = RectF(pageMargin, y, pageMargin + contentW, y + cardH)
+    canvas.drawRoundRect(cardRect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg })
+    canvas.drawRoundRect(cardRect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor; style = Paint.Style.STROKE; strokeWidth = 0.7f })
+
+    var ly = y + 20f
+    val kp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkSecondary; textSize = 9f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+    val vp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkPrimary; textSize = 9.5f }
+    for ((k, v) in lines) {
+      canvas.drawText(k, pageMargin + 14f, ly, kp)
+      drawSingleLineElided(canvas, v, pageMargin + 84f, ly, contentW - 100f, vp)
+      ly += 15f
+    }
+    y += cardH + 14f
+    if (job.notes.isNotBlank()) {
+      drawWrappedText(canvas, job.notes, pageMargin, y + 6f, contentW, 13f, 3, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkSecondary; textSize = 9.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.ITALIC) })
+      y += 28f
+    }
+    canvas.drawLine(pageMargin, y, pageMargin + contentW, y, Paint().apply { color = borderColor; strokeWidth = 0.8f })
+    return y + 18f
   }
 
   private fun renderBeforeAfter(
@@ -79,7 +441,7 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
     val others = photos.filter { it.tag == PhotoTag.ISSUE || it.tag == PhotoTag.NOTE }
 
     if (pairs.isEmpty() && others.isEmpty()) {
-      drawEmptyNotice(pager.canvas, pager.y, contentW)
+      pager.canvas?.let { drawEmptyNotice(it, pager.y, contentW) }
       return
     }
 
@@ -93,38 +455,25 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
       val needsRoomHeader = pair.room != lastRoom
       val extraHeader = if (needsRoomHeader) 26f else 0f
       if (pager.y + extraHeader + blockH > maxY) {
-        pager.startNewPage()
+        pager.startNewPage(isCover = false)
       }
       if (pair.room != lastRoom || pager.y <= pageMargin + 38f) {
         pager.y = drawSectionLabel(pager.canvas, pair.room, pager.y, contentW, job.roomConditions[pair.room])
         lastRoom = pair.room
       }
 
-      drawPhotoSlot(
-        canvas = pager.canvas,
-        rect = RectF(pageMargin, pager.y, pageMargin + colW, pager.y + imgH),
-        photo = pair.before,
-        placeholderLabel = "No Before photo",
-        badgeTag = PhotoTag.BEFORE,
-        options = options
-      )
-      drawPhotoSlot(
-        canvas = pager.canvas,
-        rect = RectF(pageMargin + colW + colGap, pager.y, pageMargin + contentW, pager.y + imgH),
-        photo = pair.after,
-        placeholderLabel = "No After photo",
-        badgeTag = PhotoTag.AFTER,
-        options = options
-      )
-
-      val capY = pager.y + imgH + 13f
-      drawCaptionUnder(pager.canvas, pair.before, pageMargin, capY, colW)
-      drawCaptionUnder(pager.canvas, pair.after, pageMargin + colW + colGap, capY, colW)
+      pager.canvas?.let { c ->
+        drawPhotoSlot(c, RectF(pageMargin, pager.y, pageMargin + colW, pager.y + imgH), pair.before, "No Before photo", PhotoTag.BEFORE, options)
+        drawPhotoSlot(c, RectF(pageMargin + colW + colGap, pager.y, pageMargin + contentW, pager.y + imgH), pair.after, "No After photo", PhotoTag.AFTER, options)
+        val capY = pager.y + imgH + 13f
+        drawCaptionUnder(c, pair.before, pageMargin, capY, colW)
+        drawCaptionUnder(c, pair.after, pageMargin + colW + colGap, capY, colW)
+      }
       pager.y += imgH + 46f
     }
 
     if (others.isNotEmpty()) {
-      if (pager.y + 40f + imgH > maxY) pager.startNewPage()
+      if (pager.y + 40f + imgH > maxY) pager.startNewPage(isCover = false)
       pager.y = drawSectionLabel(pager.canvas, "Issues & Additional Details", pager.y, contentW)
       drawTwoColumnGrid(pager, contentW, maxY, others, options)
     }
@@ -139,7 +488,7 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
     options: PdfExportOptions
   ) {
     if (photos.isEmpty()) {
-      drawEmptyNotice(pager.canvas, pager.y, contentW)
+      pager.canvas?.let { drawEmptyNotice(it, pager.y, contentW) }
       return
     }
     val orderedRooms = buildList {
@@ -150,7 +499,7 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
     for (room in orderedRooms) {
       val roomPhotos = photos.filter { it.room == room }
       if (roomPhotos.isEmpty()) continue
-      if (pager.y + 190f > maxY) pager.startNewPage()
+      if (pager.y + 190f > maxY) pager.startNewPage(isCover = false)
       pager.y = drawSectionLabel(pager.canvas, "$room (${roomPhotos.size})", pager.y, contentW, job.roomConditions[room])
       drawTwoColumnGrid(pager, contentW, maxY, roomPhotos, options)
     }
@@ -169,18 +518,13 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
     val rowH = imgH + 44f
 
     items.chunked(2).forEach { row ->
-      if (pager.y + rowH > maxY) pager.startNewPage()
-      row.forEachIndexed { idx, photo ->
-        val left = if (idx == 0) pageMargin else pageMargin + colW + colGap
-        drawPhotoSlot(
-          canvas = pager.canvas,
-          rect = RectF(left, pager.y, left + colW, pager.y + imgH),
-          photo = photo,
-          placeholderLabel = "",
-          badgeTag = photo.tag,
-          options = options
-        )
-        drawCaptionUnder(pager.canvas, photo, left, pager.y + imgH + 13f, colW)
+      if (pager.y + rowH > maxY) pager.startNewPage(isCover = false)
+      pager.canvas?.let { c ->
+        row.forEachIndexed { idx, photo ->
+          val left = if (idx == 0) pageMargin else pageMargin + colW + colGap
+          drawPhotoSlot(c, RectF(left, pager.y, left + colW, pager.y + imgH), photo, "", photo.tag, options)
+          drawCaptionUnder(c, photo, left, pager.y + imgH + 13f, colW)
+        }
       }
       pager.y += rowH
     }
@@ -195,276 +539,113 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
     options: PdfExportOptions
   ) {
     if (photos.isEmpty()) {
-      drawEmptyNotice(pager.canvas, pager.y, contentW)
+      pager.canvas?.let { drawEmptyNotice(it, pager.y, contentW) }
       return
     }
+    // Sort critical issues to the very top (industry best practice)
     val ordered = photos.sortedWith(
-      compareBy<PhotoItem>({ if (it.tag == PhotoTag.ISSUE) 0 else 1 }, { it.room }, { it.capturedAt })
+      compareBy<PhotoItem>({
+        when (it.tag) {
+          PhotoTag.ISSUE -> 0
+          PhotoTag.BEFORE -> 1
+          PhotoTag.AFTER -> 2
+          PhotoTag.NOTE -> 3
+        }
+      }, { it.room }, { it.capturedAt })
     )
     val rowH = 88f
     val thumbW = 92f
     val thumbH = 68f
 
     ordered.forEachIndexed { index, photo ->
-      if (pager.y + rowH > maxY) pager.startNewPage()
-      val rowRect = RectF(pageMargin, pager.y, pageMargin + contentW, pager.y + rowH - 8f)
-      val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg }
-      pager.canvas.drawRoundRect(rowRect, 8f, 8f, bgPaint)
+      if (pager.y + rowH > maxY) pager.startNewPage(isCover = false)
+      pager.canvas?.let { c ->
+        val rowRect = RectF(pageMargin, pager.y, pageMargin + contentW, pager.y + rowH - 8f)
+        c.drawRoundRect(rowRect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg })
+        c.drawRoundRect(rowRect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor; style = Paint.Style.STROKE; strokeWidth = 0.7f })
 
-      val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = borderColor
-        style = Paint.Style.STROKE
-        strokeWidth = 0.7f
+        val thumbRect = RectF(rowRect.left + 8f, rowRect.top + 6f, rowRect.left + 8f + thumbW, rowRect.top + 6f + thumbH)
+        drawPhotoSlot(c, thumbRect, photo, "", null, options)
+
+        val textLeft = thumbRect.right + 12f
+        val textMaxW = rowRect.right - textLeft - 12f
+        c.drawText("#${index + 1}  ·  ${photo.room}", textLeft, rowRect.top + 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = inkSecondary; textSize = 8.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        })
+        drawTagBadge(c, rowRect.right - 64f, rowRect.top + 10f, photo.tag)
+        drawWrappedText(
+          c, photo.caption.ifBlank { "No note added" }, textLeft, rowRect.top + 38f, textMaxW, 13f, 2,
+          Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkPrimary; textSize = 10.5f }
+        )
+        val meta = buildList {
+          add(FormatUtils.dateTimeStamp(photo.capturedAt))
+          if (options.includeLocation) {
+            FormatUtils.formatCoords(photo.latitude, photo.longitude)?.let { add("GPS $it") }
+          }
+        }.joinToString("  ·  ")
+        c.drawText(meta, textLeft, rowRect.bottom - 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkSecondary; textSize = 8f })
       }
-      pager.canvas.drawRoundRect(rowRect, 8f, 8f, borderPaint)
-
-      val thumbRect = RectF(
-        rowRect.left + 8f,
-        rowRect.top + 6f,
-        rowRect.left + 8f + thumbW,
-        rowRect.top + 6f + thumbH
-      )
-      drawPhotoSlot(
-        canvas = pager.canvas,
-        rect = thumbRect,
-        photo = photo,
-        placeholderLabel = "",
-        badgeTag = null,
-        options = options
-      )
-
-      val textLeft = thumbRect.right + 12f
-      val textMaxW = rowRect.right - textLeft - 12f
-
-      val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = inkSecondary
-        textSize = 8.5f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-      }
-      pager.canvas.drawText("#${index + 1}  ·  ${photo.room}", textLeft, rowRect.top + 20f, numPaint)
-
-      drawTagBadge(
-        canvas = pager.canvas,
-        x = rowRect.right - 64f,
-        y = rowRect.top + 10f,
-        tag = photo.tag
-      )
-
-      val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = inkPrimary
-        textSize = 10.5f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-      }
-      val text = photo.caption.ifBlank { "No note added" }
-      drawWrappedText(pager.canvas, text, textLeft, rowRect.top + 38f, textMaxW, 13f, 2, captionPaint)
-
-      val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = inkSecondary
-        textSize = 8f
-      }
-      val meta = buildList {
-        add(FormatUtils.dateTimeStamp(photo.capturedAt))
-        if (options.includeLocation) {
-          FormatUtils.formatCoords(photo.latitude, photo.longitude)?.let { add("GPS $it") }
-        }
-      }.joinToString("  ·  ")
-      pager.canvas.drawText(meta, textLeft, rowRect.bottom - 10f, metaPaint)
-
       pager.y += rowH
     }
   }
 
-  private fun drawReportHeader(
-    canvas: Canvas,
-    contentW: Float,
-    pageW: Int,
-    job: Job,
-    photos: List<PhotoItem>,
-    profile: BusinessProfile,
-    options: PdfExportOptions
-  ): Float {
-    var y = pageMargin
-
-    // Brand bar
-    val logoSize = 38f
-    var textStart = pageMargin
-    val logoBmp = profile.logoPath?.let { path ->
-      val f = File(path)
-      if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
-    }
-    if (logoBmp != null) {
-      val dst = RectF(pageMargin, y, pageMargin + logoSize, y + logoSize)
-      canvas.save()
-      canvas.clipPath(android.graphics.Path().apply { addRoundRect(dst, 8f, 8f, android.graphics.Path.Direction.CW) })
-      val cropped = PhotoStorage.centerCropToRect(logoBmp, dst.width(), dst.height())
-      canvas.drawBitmap(cropped, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-      if (cropped !== logoBmp) cropped.recycle()
-      logoBmp.recycle()
-      canvas.restore()
-      textStart += logoSize + 10f
-    }
-
-    val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = accentColor
-      textSize = 9.5f
-      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-    }
-    val brandText = profile.businessName.ifBlank { "PHOTO PROOF REPORT" }.uppercase()
-    canvas.drawText(brandText, textStart, y + 14f, brandPaint)
-
-    if (profile.contactLine.isNotBlank()) {
-      val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = inkSecondary
-        textSize = 8.5f
-      }
-      canvas.drawText(profile.contactLine, textStart, y + 27f, contactPaint)
-    }
-
-    val dateRightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = inkSecondary
-      textSize = 9f
-      textAlign = Paint.Align.RIGHT
-    }
-    canvas.drawText(FormatUtils.shortDate(System.currentTimeMillis()), pageW - pageMargin, y + 14f, dateRightPaint)
-    canvas.drawText(options.layout.title, pageW - pageMargin, y + 27f, dateRightPaint)
-
-    y += if (logoBmp != null) 46f else 36f
-
-    // Title
-    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = inkPrimary
-      textSize = 22f
-      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-    }
-    drawWrappedText(canvas, job.title, pageMargin, y + 18f, contentW, 24f, 2, titlePaint)
-    y += if (job.title.length > 36) 52f else 32f
-
-    // Metadata summary card
-    val lines = buildList {
-      if (job.clientName.isNotBlank()) add("Client" to job.clientName)
-      if (job.address.isNotBlank()) add("Location" to job.address)
-      add("Date" to FormatUtils.shortDate(job.createdAt))
-      val counts = "${photos.size} photos · " +
-        "${photos.count { it.tag == PhotoTag.BEFORE }} before · " +
-        "${photos.count { it.tag == PhotoTag.AFTER }} after" +
-        photos.count { it.tag == PhotoTag.ISSUE }.takeIf { it > 0 }?.let { " · $it issues" }.orEmpty()
-      add("Summary" to counts)
-    }
-    val cardH = 16f + lines.size * 15f
-    val cardRect = RectF(pageMargin, y, pageMargin + contentW, y + cardH)
-    canvas.drawRoundRect(cardRect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg })
-    canvas.drawRoundRect(cardRect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = borderColor
-      style = Paint.Style.STROKE
-      strokeWidth = 0.7f
-    })
-
-    var ly = y + 20f
-    val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = inkSecondary
-      textSize = 9f
-      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-    }
-    val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = inkPrimary
-      textSize = 9.5f
-    }
-    for ((k, v) in lines) {
-      canvas.drawText(k, pageMargin + 14f, ly, keyPaint)
-      drawSingleLineElided(canvas, v, pageMargin + 84f, ly, contentW - 100f, valPaint)
-      ly += 15f
-    }
-    y += cardH + 14f
-
-    if (job.notes.isNotBlank()) {
-      val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = inkSecondary
-        textSize = 9.5f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.ITALIC)
-      }
-      drawWrappedText(canvas, job.notes, pageMargin, y + 6f, contentW, 13f, 3, notePaint)
-      y += 28f
-    }
-
-    // Hairline divider
-    canvas.drawLine(
-      pageMargin, y, pageMargin + contentW, y,
-      Paint().apply { color = borderColor; strokeWidth = 0.8f }
-    )
-    return y + 18f
-  }
-
   private fun drawSectionLabel(
-    canvas: Canvas,
+    canvas: Canvas?,
     title: String,
     y: Float,
     contentW: Float,
     condition: RoomCondition? = null
   ): Float {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = inkPrimary
-      textSize = 12f
-      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-    }
-    canvas.drawText(title, pageMargin, y + 10f, paint)
-    if (condition != null) {
-      val bg = when (condition) {
-        RoomCondition.GOOD -> afterBg
-        RoomCondition.FAIR -> beforeBg
-        RoomCondition.ISSUE -> issueBg
-        RoomCondition.FIXED -> detailBg
-      }
-      val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = 6.8f
+    if (canvas != null) {
+      val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = inkPrimary
+        textSize = 12f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       }
-      val tw = tp.measureText(condition.shortLabel)
-      val right = pageMargin + contentW
-      val pill = RectF(right - tw - 14f, y - 1f, right, y + 12.5f)
-      canvas.drawRoundRect(pill, 6.7f, 6.7f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg })
-      canvas.drawText(condition.shortLabel, pill.left + 7f, pill.top + 9.2f, tp)
+      canvas.drawText(title, pageMargin, y + 10f, paint)
+      if (condition != null) {
+        drawStatusPill(canvas, pageMargin + contentW - 50f, y - 1f, 50f, condition.shortLabel, conditionColor(condition))
+      }
+      canvas.drawLine(pageMargin, y + 15f, pageMargin + contentW, y + 15f, Paint().apply { color = borderColor; strokeWidth = 0.6f })
     }
-    canvas.drawLine(
-      pageMargin, y + 15f, pageMargin + contentW, y + 15f,
-      Paint().apply { color = borderColor; strokeWidth = 0.6f }
-    )
     return y + 23f
   }
 
-  private fun drawSignatureBlockIfPresent(
-    pager: Pager,
-    contentW: Float,
-    maxY: Float,
-    job: Job
-  ) {
+  private fun drawStatusPill(canvas: Canvas, left: Float, top: Float, width: Float, text: String, bg: Int) {
+    val pill = RectF(left, top, left + width, top + 13.5f)
+    canvas.drawRoundRect(pill, 6.7f, 6.7f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg })
+    val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.WHITE
+      textSize = 6.6f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+      textAlign = Paint.Align.CENTER
+    }
+    canvas.drawText(text, pill.centerX(), pill.top + 9.2f, tp)
+  }
+
+  private fun conditionColor(c: RoomCondition): Int = when (c) {
+    RoomCondition.GOOD -> afterBg
+    RoomCondition.FAIR -> beforeBg
+    RoomCondition.ISSUE -> issueBg
+    RoomCondition.FIXED -> detailBg
+  }
+
+  private fun drawSignatureBlockIfPresent(pager: Pager, contentW: Float, maxY: Float, job: Job) {
     val hasProvider = !job.providerSignaturePath.isNullOrBlank() && File(job.providerSignaturePath).exists()
     val hasClient = !job.clientSignaturePath.isNullOrBlank() && File(job.clientSignaturePath).exists()
     if (!hasProvider && !hasClient) return
 
-    val blockH = 108f
-    if (pager.y + blockH > maxY) pager.startNewPage()
+    val blockH = 112f
+    if (pager.y + blockH > maxY) pager.startNewPage(isCover = false)
     pager.y = drawSectionLabel(pager.canvas, "Sign-Off & Approval", pager.y + 4f, contentW)
 
     val colGap = 18f
     val colW = (contentW - colGap) / 2f
-    drawSingleSignatureBox(
-      canvas = pager.canvas,
-      rect = RectF(pageMargin, pager.y, pageMargin + colW, pager.y + 72f),
-      roleLabel = "Completed By",
-      signerName = job.providerSignerName,
-      sigPath = job.providerSignaturePath,
-      signedAt = job.signedAt
-    )
-    drawSingleSignatureBox(
-      canvas = pager.canvas,
-      rect = RectF(pageMargin + colW + colGap, pager.y, pageMargin + contentW, pager.y + 72f),
-      roleLabel = "Client / Tenant",
-      signerName = job.clientSignerName,
-      sigPath = job.clientSignaturePath,
-      signedAt = job.signedAt
-    )
-    pager.y += 84f
+    pager.canvas?.let { c ->
+      drawSingleSignatureBox(c, RectF(pageMargin, pager.y, pageMargin + colW, pager.y + 76f), "Completed By", job.providerSignerName, job.providerSignaturePath, job.signedAt)
+      drawSingleSignatureBox(c, RectF(pageMargin + colW + colGap, pager.y, pageMargin + contentW, pager.y + 76f), "Client / Tenant", job.clientSignerName, job.clientSignaturePath, job.signedAt)
+    }
+    pager.y += 86f
   }
 
   private fun drawSingleSignatureBox(
@@ -476,43 +657,35 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
     signedAt: Long?
   ) {
     canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg })
-    canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = borderColor
-      style = Paint.Style.STROKE
-      strokeWidth = 0.7f
-    })
+    canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor; style = Paint.Style.STROKE; strokeWidth = 0.7f })
 
-    val rolePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = inkSecondary
-      textSize = 7.5f
-      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-    }
-    canvas.drawText(roleLabel.uppercase(), rect.left + 10f, rect.top + 13f, rolePaint)
+    canvas.drawText(roleLabel.uppercase(), rect.left + 10f, rect.top + 13f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = inkSecondary; textSize = 7.2f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    })
 
     val sigBmp = sigPath?.let { p ->
       val f = File(p)
       if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
     }
     if (sigBmp != null) {
-      val dst = RectF(rect.left + 10f, rect.top + 16f, rect.right - 10f, rect.bottom - 20f)
-      canvas.drawBitmap(sigBmp, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+      // Preserve signature aspect ratio cleanly inside the signature box!
+      val availW = rect.width() - 24f
+      val availH = rect.height() - 38f
+      val ratio = minOf(availW / sigBmp.width.toFloat(), availH / sigBmp.height.toFloat())
+      val dw = sigBmp.width * ratio
+      val dh = sigBmp.height * ratio
+      val dstLeft = rect.left + 12f + (availW - dw) / 2f
+      val dstTop = rect.top + 17f + (availH - dh) / 2f
+      canvas.drawBitmap(sigBmp, null, RectF(dstLeft, dstTop, dstLeft + dw, dstTop + dh), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
       sigBmp.recycle()
     }
 
-    canvas.drawLine(
-      rect.left + 10f, rect.bottom - 18f, rect.right - 10f, rect.bottom - 18f,
-      Paint().apply { color = borderColor; strokeWidth = 0.6f }
-    )
-
-    val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = inkPrimary
-      textSize = 8f
-    }
+    canvas.drawLine(rect.left + 10f, rect.bottom - 18f, rect.right - 10f, rect.bottom - 18f, Paint().apply { color = borderColor; strokeWidth = 0.6f })
     val label = buildList {
       if (signerName.isNotBlank()) add(signerName)
       if (sigBmp != null && signedAt != null) add(FormatUtils.shortDate(signedAt))
     }.joinToString(" · ").ifBlank { if (sigBmp != null) "Signed" else "Not signed" }
-    drawSingleLineElided(canvas, label, rect.left + 10f, rect.bottom - 7f, rect.width() - 20f, namePaint)
+    drawSingleLineElided(canvas, label, rect.left + 10f, rect.bottom - 6.5f, rect.width() - 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkPrimary; textSize = 8f })
   }
 
   private fun drawPhotoSlot(
@@ -523,20 +696,11 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
     badgeTag: PhotoTag?,
     options: PdfExportOptions
   ) {
-    val path = android.graphics.Path().apply { addRoundRect(rect, 8f, 8f, android.graphics.Path.Direction.CW) }
+    val path = Path().apply { addRoundRect(rect, 8f, 8f, Path.Direction.CW) }
     if (photo == null) {
       canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg })
-      canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = borderColor
-        style = Paint.Style.STROKE
-        strokeWidth = 0.8f
-      })
-      val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = inkSecondary
-        textSize = 9.5f
-        textAlign = Paint.Align.CENTER
-      }
-      canvas.drawText(placeholderLabel, rect.centerX(), rect.centerY() + 3f, p)
+      canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor; style = Paint.Style.STROKE; strokeWidth = 0.8f })
+      canvas.drawText(placeholderLabel, rect.centerX(), rect.centerY() + 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkSecondary; textSize = 9.5f; textAlign = Paint.Align.CENTER })
       if (badgeTag != null) drawTagBadge(canvas, rect.left + 8f, rect.top + 8f, badgeTag)
       return
     }
@@ -550,37 +714,24 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
       if (cropped !== raw) cropped.recycle()
       raw.recycle()
 
-      // Optional burned timestamp bar
       if (options.burnTimestamp) {
         val barH = 16f
-        canvas.drawRect(
-          rect.left, rect.bottom - barH, rect.right, rect.bottom,
-          Paint().apply { color = Color.argb(145, 0, 0, 0) }
-        )
+        canvas.drawRect(rect.left, rect.bottom - barH, rect.right, rect.bottom, Paint().apply { color = Color.argb(145, 0, 0, 0) })
         val stamp = buildString {
           append(FormatUtils.compactStamp(photo.capturedAt))
           if (options.includeLocation) {
             FormatUtils.formatCoords(photo.latitude, photo.longitude)?.let { append("  ·  $it") }
           }
         }
-        val stampPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = Color.WHITE
-          textSize = 6.8f
-          typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-        }
-        drawSingleLineElided(canvas, stamp, rect.left + 6f, rect.bottom - 5.2f, rect.width() - 12f, stampPaint)
+        drawSingleLineElided(canvas, stamp, rect.left + 6f, rect.bottom - 5.2f, rect.width() - 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = Color.WHITE; textSize = 6.8f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+        })
       }
       canvas.restore()
     } else {
       canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg })
     }
-
-    canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = borderColor
-      style = Paint.Style.STROKE
-      strokeWidth = 0.6f
-    })
-
+    canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor; style = Paint.Style.STROKE; strokeWidth = 0.6f })
     if (badgeTag != null) drawTagBadge(canvas, rect.left + 7f, rect.top + 7f, badgeTag)
   }
 
@@ -592,14 +743,12 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
       PhotoTag.NOTE -> detailBg
     }
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = Color.WHITE
-      textSize = 6.8f
-      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+      color = Color.WHITE; textSize = 6.6f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
     val tw = textPaint.measureText(tag.shortLabel)
     val pill = RectF(x, y, x + tw + 11f, y + 14f)
     canvas.drawRoundRect(pill, 7f, 7f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg })
-    canvas.drawText(tag.shortLabel, x + 5.5f, y + 9.6f, textPaint)
+    canvas.drawText(tag.shortLabel, x + 5.5f, y + 9.4f, textPaint)
   }
 
   private fun drawCaptionUnder(canvas: Canvas, photo: PhotoItem?, x: Float, y: Float, maxW: Float) {
@@ -608,17 +757,13 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
       color = if (photo.caption.isBlank()) inkSecondary else inkPrimary
       textSize = 8.4f
     }
-    val cap = photo.caption.ifBlank { FormatUtils.dateTimeStamp(photo.capturedAt) }
-    drawWrappedText(canvas, cap, x, y, maxW, 10.5f, 2, paint)
+    drawWrappedText(canvas, photo.caption.ifBlank { FormatUtils.dateTimeStamp(photo.capturedAt) }, x, y, maxW, 10.5f, 2, paint)
   }
 
   private fun drawEmptyNotice(canvas: Canvas, y: Float, contentW: Float) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = inkSecondary
-      textSize = 11f
-      textAlign = Paint.Align.CENTER
-    }
-    canvas.drawText("No photos added to this job yet.", pageMargin + contentW / 2f, y + 40f, paint)
+    canvas.drawText("No photos added to this job yet.", pageMargin + contentW / 2f, y + 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = inkSecondary; textSize = 11f; textAlign = Paint.Align.CENTER
+    })
   }
 
   private fun drawSingleLineElided(canvas: Canvas, text: String, x: Float, y: Float, maxW: Float, paint: Paint) {
@@ -627,22 +772,11 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
       return
     }
     var trimmed = text
-    while (trimmed.isNotEmpty() && paint.measureText("$trimmed…") > maxW) {
-      trimmed = trimmed.dropLast(1)
-    }
+    while (trimmed.isNotEmpty() && paint.measureText("$trimmed…") > maxW) trimmed = trimmed.dropLast(1)
     canvas.drawText("$trimmed…", x, y, paint)
   }
 
-  private fun drawWrappedText(
-    canvas: Canvas,
-    text: String,
-    x: Float,
-    startY: Float,
-    maxW: Float,
-    lineHeight: Float,
-    maxLines: Int,
-    paint: Paint
-  ) {
+  private fun wrapLines(text: String, maxW: Float, maxLines: Int, paint: Paint): List<String> {
     val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
     val lines = mutableListOf<String>()
     var current = ""
@@ -657,73 +791,84 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
       }
     }
     if (current.isNotEmpty() && lines.size < maxLines) lines.add(current)
+    return lines
+  }
 
+  private fun drawWrappedText(
+    canvas: Canvas,
+    text: String,
+    x: Float,
+    startY: Float,
+    maxW: Float,
+    lineHeight: Float,
+    maxLines: Int,
+    paint: Paint
+  ) {
+    val lines = wrapLines(text, maxW, maxLines, paint)
+    val wordCount = text.split(Regex("\\s+")).filter { it.isNotBlank() }.joinToString(" ").length
+    val joinedLen = lines.joinToString(" ").length
     lines.forEachIndexed { i, line ->
-      val isLastAndTruncated = i == maxLines - 1 && words.joinToString(" ").length > lines.joinToString(" ").length
-      val finalLine = if (isLastAndTruncated && !line.endsWith("…")) "$line…" else line
+      val finalLine = if (i == maxLines - 1 && wordCount > joinedLen && !line.endsWith("…")) "$line…" else line
       canvas.drawText(finalLine, x, startY + i * lineHeight, paint)
     }
   }
 
   private inner class Pager(
-    private val pdf: PdfDocument,
+    private val pdf: PdfDocument?,
     private val pageW: Int,
     private val pageH: Int,
     private val job: Job,
     private val profile: BusinessProfile,
-    private val options: PdfExportOptions
+    private val options: PdfExportOptions,
+    private val totalPagesKnown: Int
   ) {
-    private var pageNumber = 0
+    var pageNumber = 0
     private var currentPage: PdfDocument.Page? = null
-    lateinit var canvas: Canvas
+    var canvas: Canvas? = null
     var y: Float = pageMargin
 
-    fun startNewPage() {
+    fun startNewPage(isCover: Boolean) {
       finishCurrentPage()
       pageNumber++
-      val info = PdfDocument.PageInfo.Builder(pageW, pageH, pageNumber).create()
-      val page = pdf.startPage(info)
-      currentPage = page
-      canvas = page.canvas
-      canvas.drawColor(Color.WHITE)
-
-      if (pageNumber > 1) {
-        val hdrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = inkSecondary
-          textSize = 8.5f
+      if (pdf != null) {
+        val info = PdfDocument.PageInfo.Builder(pageW, pageH, pageNumber).create()
+        val page = pdf.startPage(info)
+        currentPage = page
+        val c = page.canvas
+        canvas = c
+        c.drawColor(Color.WHITE)
+        if (!isCover && pageNumber > 1) {
+          c.drawText(job.title, pageMargin, pageMargin - 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkSecondary; textSize = 8.4f })
+          val rightHdr = FormatUtils.shortDate(job.createdAt)
+          c.drawText(rightHdr, pageW - pageMargin, pageMargin - 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkMuted; textSize = 8.2f; textAlign = Paint.Align.RIGHT })
+          c.drawLine(pageMargin, pageMargin - 5f, pageW - pageMargin, pageMargin - 5f, Paint().apply { color = borderColor; strokeWidth = 0.5f })
+          y = pageMargin + 12f
+        } else {
+          y = pageMargin
         }
-        canvas.drawText(job.title, pageMargin, pageMargin - 10f, hdrPaint)
-        canvas.drawLine(
-          pageMargin, pageMargin - 4f, pageW - pageMargin, pageMargin - 4f,
-          Paint().apply { color = borderColor; strokeWidth = 0.5f }
-        )
-        y = pageMargin + 12f
       } else {
-        y = pageMargin
+        y = if (!isCover && pageNumber > 1) pageMargin + 12f else pageMargin
       }
     }
 
     fun finishCurrentPage() {
       val page = currentPage ?: return
-      val fy = pageH - pageMargin + 8f
-      canvas.drawLine(
-        pageMargin, fy - 14f, pageW - pageMargin, fy - 14f,
-        Paint().apply { color = borderColor; strokeWidth = 0.5f }
-      )
-      val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = inkSecondary
-        textSize = 8f
-      }
+      val c = canvas ?: return
+      val fy = pageH - pageMargin + 10f
+      c.drawLine(pageMargin, fy - 14f, pageW - pageMargin, fy - 14f, Paint().apply { color = borderColor; strokeWidth = 0.5f })
+      val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkSecondary; textSize = 7.8f }
       val leftText = if (options.showFooterCredit) {
         "Made with JobProof  ·  Free & Offline"
       } else {
         profile.businessName.ifBlank { job.title }
       }
-      canvas.drawText(leftText, pageMargin, fy, footerPaint)
+      c.drawText(leftText, pageMargin, fy, footerPaint)
       footerPaint.textAlign = Paint.Align.RIGHT
-      canvas.drawText("Page $pageNumber", pageW - pageMargin, fy, footerPaint)
-      pdf.finishPage(page)
+      val pageText = if (totalPagesKnown > 0) "Page $pageNumber of $totalPagesKnown" else "Page $pageNumber"
+      c.drawText(pageText, pageW - pageMargin, fy, footerPaint)
+      pdf?.finishPage(page)
       currentPage = null
+      canvas = null
     }
   }
 }
