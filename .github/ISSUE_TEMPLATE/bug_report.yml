@@ -1,0 +1,29 @@
+name: Bug Report
+description: Report a crash, camera issue, or PDF layout bug in JobProof.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: JobProof Version
+      placeholder: e.g., v1.3.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone Model & Android Version
+      placeholder: e.g., Samsung S23 · Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened & steps to reproduce
+      placeholder: Describe what you tapped and what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshot or sample PDF (optional — remove any private info first)

@@ -1,90 +1,116 @@
-# JobProof
+<p align="center">
+  <img src="docs/banner.jpg" alt="JobProof — Before & After PDF Reports. Free. Offline." width="100%" />
+</p>
 
-**Turn job photos into clean, timestamped PDF reports in under a minute — 100% free, offline, and private.**
+<p align="center">
+  <a href="https://github.com/Avyakta-1/jobproof/releases/latest">
+    <img src="https://img.shields.io/github/v/release/Avyakta-1/jobproof?style=flat-square&color=007AFF&label=Download" alt="Latest Release" />
+  </a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-34C759?style=flat-square" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/Internet-Not%20Required-111114?style=flat-square" alt="100% Offline" />
+  <img src="https://img.shields.io/badge/Ads%20%26%20Login-None-FF9500?style=flat-square" alt="No Ads or Login" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-63636A?style=flat-square" alt="MIT License" />
+  </a>
+</p>
 
-Built for cleaners, handymen, landlords, renters, auto detailers, and everyday work. Designed in native **Kotlin + Jetpack Compose** with **Apple's design philosophy**: calm minimalism, generous spacing, true OLED dark mode, inset-grouped cards, smooth spring transitions, and a floating translucent tab bar.
+<p align="center">
+  <strong>Turn job photos into clean, timestamped PDF reports in under a minute.</strong><br/>
+  Built for cleaners, handymen, landlords, renters, auto detailers, and everyday work — completely free, offline, and private.
+</p>
 
----
-
-## Download (Android)
-
-Download the signed release APK from the latest GitHub release:
-
-- **[Download JobProof v1.3.0 (Android APK)](https://github.com/Avyakta-1/jobproof/releases/tag/v1.3.0)**
-- Supports **Android 8.0+** (`minSdk = 26`, `targetSdk = 36`)
-- No account, no subscription, no ads, and **no `INTERNET` permission**
-
----
-
-## What It Does
-
-- **Ghost "Before" Overlay Camera:** Built-in CameraX viewfinder displays a faint, adjustable see-through copy of the matching `Before` photo while shooting the `After` photo so both angles line up perfectly (includes 3×3 alignment grid, flash cycle, tap-to-focus, lens switch, and system camera fallback).
-- **Before & After Pairing + 1-Tap Image Share:** Automatically matches `Before` and `After` photos side by side per room, and shares any pair as a crisp PNG image (perfect for WhatsApp, SMS, or Instagram).
-- **Executive PDF Reports:** Optional **Cover Page** with hero photo, logo, 4-card scorecard (`Total Photos`, `Before / After`, `Issues`, `Sections`), color-coded room overview table, and exact **`Page X of Y`** audit footers.
-- **Client & Dual Signatures (Draw or Upload):** Sign directly on screen **or upload a photo of a signature on white paper** (background auto-removed & trimmed cleanly!). Both signatures appear with names and date in the PDF and are saved inside `.zip` backups.
-- **Instant PDF Export with Live Preview:** See a real Page 1 preview before sharing. Switch between:
-  - **Before & After** — side-by-side comparison cards by room
-  - **Room Grid** — clean 2-column photo gallery grouped by room
-  - **Issue List** — compact table with thumbnail, room, tag, and notes
-- **Photo Markup & Privacy Blur:** Draw freehand, **arrows**, **circles**, or drag a **pixelated blur box** to hide faces and license plates permanently before sharing.
-- **Room Condition Ratings:** Optional `Good`, `Fair`, `Issue`, or `Fixed` status per room shown on comparison cards and PDF headers.
-- **Timestamps & Optional GPS:** Clean date/time stamp burned onto exported PDF photos, plus optional coordinates if location permission is granted.
-- **Your Branding:** Add your business name, phone/email, and logo to the PDF header.
-- **Reusable Templates:** 6 built-in checklists (*Cleaning Turnover, Move-In / Move-Out, Repair & Handyman, Auto Detailing, Exterior & Garden, Quick Job*) plus custom template creation.
-- **Resume Where You Left Off & Backup Reminder:** Automatically reopens your last active job on relaunch and gently reminds you to export a `.zip` backup every 30 days.
-- **Backup & Restore:** Export a full `.zip` backup of all jobs, signatures, templates, settings, and photos to Files or Google Drive — and restore anytime.
+<p align="center">
+  <a href="https://github.com/Avyakta-1/jobproof/releases/tag/v1.3.0"><strong>Download JobProof v1.3.0 APK (Android) →</strong></a>
+</p>
 
 ---
 
-## Privacy First
+## How It Works
 
-- **Zero `INTERNET` permission** in `AndroidManifest.xml`.
-- Everything stays on your phone in a local SQLite database and app storage.
-- No login, no analytics, no ad SDKs, no cloud lock-in.
+<p align="center">
+  <img src="docs/workflow.jpg" alt="JobProof 3-Step Workflow: Align & Snap, Mark & Sign, Export PDF" width="100%" />
+</p>
+<p align="center"><sub>Visual overview illustrating JobProof's 3-step workflow.</sub></p>
+
+---
+
+## Why People Switch to JobProof
+
+| Feature | **JobProof** | **CompanyCam** | **Timemark** | **Free Collage Apps** |
+|---|:---:|:---:|:---:|:---:|
+| **Price** | **Free forever** | `$63–$249/mo` + `$29/seat` | Free (ads) + paid tiers | Free (ads) + weekly paywalls |
+| **Works 100% offline** | **Yes (no `INTERNET` permission)** | Cloud-dependent | Partial | Yes |
+| **Zero ads / zero login** | **Yes** | Account required | Ads on free tier | Heavy ads |
+| **Ghost "Before" overlay camera** | **Yes (adjustable opacity)** | No | No | No |
+| **Draw & upload signatures** | **Yes (auto-removes paper bg)** | Paid plans | Limited | No |
+| **Privacy blur (faces / plates)** | **Yes (pixelated mosaic)** | Paid tiers | No | Rarely |
+| **Executive PDF + `Page X of Y`** | **Yes (live preview)** | Paid tiers | Basic | Image only |
+| **Forced giant watermark** | **No** *(footer optional)* | Branded | Yes (free) | Yes |
+
+---
+
+## Everything Included in `v1.3.0`
+
+- **Ghost "Before" Overlay Camera:** Built-in CameraX viewfinder shows a faint, adjustable copy of the matching `Before` photo (`8%–75%` opacity) so your `After` shot lines up at the exact same angle. Includes a 3×3 grid, flash cycle, tap-to-focus, lens switch, and system camera fallback.
+- **Executive PDF Reports with Live Preview:** See Page 1 rendered live before sharing. Includes an optional **Cover Page** (logo, hero photo with smart portrait framing, 4-card scorecard, and color-coded room overview table) plus exact **`Page X of Y`** audit footers.
+- **3 Report Layouts:**
+  - **Before & After** — side-by-side room comparisons
+  - **Room Grid** — clean 2-column gallery grouped by room
+  - **Issue List** — compact table sorting critical issues to the top
+- **1-Tap Share as Before/After Image (PNG):** Share any room comparison directly to WhatsApp, SMS, or Instagram without opening a collage app.
+- **Draw or Upload Signatures:** Add *Completed By* and *Client / Tenant* signatures directly on screen — or upload a photo of ink on white paper and JobProof removes the background and trims blank margins offline.
+- **Photo Markup & Privacy Blur:** Pen, **Arrow**, **Circle**, and permanent pixelated **Blur** box to hide faces or license plates.
+- **Room Condition Ratings:** Optional `Good`, `Fair`, `Issue`, or `Fixed` status per room on cards, PNG shares, and PDF headers.
+- **Your Branding & Templates:** Add your business name, contact line, and logo. Start jobs fast with 6 built-in checklists (*Cleaning Turnover, Move-In / Move-Out, Repair & Handyman, Auto Detailing, Exterior & Garden, Quick Job*) or create custom ones.
+- **Never Lose Your Place or Work:** Automatically reopens your last active job on relaunch, reminds you to back up after 30 days, and exports/restores full `.zip` backups (including signatures) to Files or Google Drive.
+
+---
+
+## Install on Android (1 Minute)
+
+1. Open the **[latest release (`v1.3.0`)](https://github.com/Avyakta-1/jobproof/releases/tag/v1.3.0)** on your phone.
+2. Tap **`JobProof-v1.3.0-android.apk`** to download (`16.5 MB`, Android 8.0+).
+3. Open the downloaded file and allow installs from your browser or Files app if prompted.
+
+**Verify release signature (optional):**
+- Certificate DN: `CN=JobProof, O=Avyakta, L=India, C=IN`
+- SHA-256: `1d30825d706dab6a23e73c8c16191efda998f8012617f15750bde87f0f57803f`
+
+---
+
+## Privacy & Architecture
+
+- **Zero `INTERNET` permission** — verified right in [`AndroidManifest.xml`](app/src/main/AndroidManifest.xml).
+- **No analytics, no ad SDKs, no cloud accounts.**
+- Native **Kotlin + Jetpack Compose** with Apple-inspired Light & true OLED Dark Mode, local SQLite storage, EXIF-aware JPEG compression, `PdfDocument` vector rendering, `PdfRenderer` live previews, and CameraX `1.7.0`.
+
+```text
+app/src/main/java/com/jobproof/app/
+├── data/               # SQLite DB, templates, EXIF/image storage, PDF engine, PNG card renderer, ZIP backup
+└── ui/
+    ├── theme/          # Light & true OLED Dark color tokens and typography
+    ├── components/     # Floating glass tab bar, Ghost CameraX screen, markup/blur editor, signature pad
+    └── screens/        # Jobs, New Job Sheet, Job Detail, Live PDF Export, Templates, Settings
+```
 
 ---
 
 ## Build from Source
-
-### Requirements
-- Java 17 (e.g., Homebrew `openjdk@17`)
-- Android SDK with `platforms;android-36` and `build-tools;36.1.0`
-
-### Commands
 
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-Debug APK output:
-`app/build/outputs/apk/debug/app-debug.apk`
-
-### Signed Release Build
-
-Set these environment variables before running `./gradlew assembleRelease`:
-
-```bash
-export ANDROID_KEYSTORE_PATH=/path/to/your.jks
-export ANDROID_KEYSTORE_PASSWORD=...
-export ANDROID_KEY_ALIAS=...
-export ANDROID_KEY_PASSWORD=...
-./gradlew assembleRelease
-```
+Requires Java 17 and Android SDK `platforms;android-36` + `build-tools;36.1.0`. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ---
 
-## Project Structure
+## Project Docs
 
-```text
-app/src/main/java/com/jobproof/app/
-├── data/               # SQLite DB, templates, EXIF/image storage, PdfDocument generator, ZIP backup
-└── ui/
-    ├── theme/          # Apple-inspired Light & true OLED Dark color tokens and typography
-    ├── components/     # Floating glass tab bar, inset-grouped cards, photo cards, finger markup overlay
-    └── screens/        # Jobs, New Job Sheet, Job Detail, Live PDF Export, Templates, Settings
-```
+- [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security & Privacy](SECURITY.md)
+- [MIT License](LICENSE)
 
-## License
-
-Released under the [MIT License](LICENSE).
+Found a bug or have an idea that stays simple and offline? [Open an Issue](https://github.com/Avyakta-1/jobproof/issues/new/choose). If JobProof saves you time, a star on GitHub helps others find it!
