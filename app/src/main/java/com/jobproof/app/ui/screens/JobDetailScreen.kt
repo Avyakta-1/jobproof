@@ -82,7 +82,7 @@ fun JobDetailScreen(
   onBack: () -> Unit,
   onEditJob: () -> Unit,
   onDeleteJob: () -> Unit,
-  onCapturePhoto: (room: String, tag: PhotoTag) -> Unit,
+  onCapturePhoto: (room: String, tag: PhotoTag, ghostRef: PhotoItem?) -> Unit,
   onPickGallery: (room: String, tag: PhotoTag) -> Unit,
   onOpenPhoto: (PhotoItem) -> Unit,
   onSharePairImage: (BeforeAfterPair) -> Unit,
@@ -348,7 +348,8 @@ fun JobDetailScreen(
               onAddMissing = { room, tag ->
                 captureRoom = room
                 captureTag = tag
-                onCapturePhoto(room, tag)
+                val ghostRef = if (tag == PhotoTag.AFTER) pair.before else null
+                onCapturePhoto(room, tag, ghostRef)
               },
               onSharePairImage = { onSharePairImage(pair) }
             )
@@ -461,7 +462,13 @@ fun JobDetailScreen(
               .height(48.dp),
             shape = CircleShape,
             color = colors.accent,
-            onClick = { onCapturePhoto(captureRoom, captureTag) }
+            onClick = {
+              val ghostRef = if (captureTag == PhotoTag.AFTER) {
+                pairs.lastOrNull { it.room == captureRoom && it.before != null && it.after == null }?.before
+                  ?: photos.lastOrNull { it.room == captureRoom && it.tag == PhotoTag.BEFORE }
+              } else null
+              onCapturePhoto(captureRoom, captureTag, ghostRef)
+            }
           ) {
             Row(
               horizontalArrangement = Arrangement.Center,

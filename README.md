@@ -10,7 +10,7 @@ Built for cleaners, handymen, landlords, renters, auto detailers, and everyday w
 
 Download the signed release APK from the latest GitHub release:
 
-- **[Download JobProof v1.2.1 (Android APK)](https://github.com/Avyakta-1/jobproof/releases/tag/v1.2.1)**
+- **[Download JobProof v1.3.0 (Android APK)](https://github.com/Avyakta-1/jobproof/releases/tag/v1.3.0)**
 - Supports **Android 8.0+** (`minSdk = 26`, `targetSdk = 36`)
 - No account, no subscription, no ads, and **no `INTERNET` permission**
 
@@ -18,6 +18,7 @@ Download the signed release APK from the latest GitHub release:
 
 ## What It Does
 
+- **Ghost "Before" Overlay Camera:** Built-in CameraX viewfinder displays a faint, adjustable see-through copy of the matching `Before` photo while shooting the `After` photo so both angles line up perfectly (includes 3×3 alignment grid, flash cycle, tap-to-focus, lens switch, and system camera fallback).
 - **Before & After Pairing + 1-Tap Image Share:** Automatically matches `Before` and `After` photos side by side per room, and shares any pair as a crisp PNG image (perfect for WhatsApp, SMS, or Instagram).
 - **Executive PDF Reports:** Optional **Cover Page** with hero photo, logo, 4-card scorecard (`Total Photos`, `Before / After`, `Issues`, `Sections`), color-coded room overview table, and exact **`Page X of Y`** audit footers.
 - **Client & Dual Signatures (Draw or Upload):** Sign directly on screen **or upload a photo of a signature on white paper** (background auto-removed & trimmed cleanly!). Both signatures appear with names and date in the PDF and are saved inside `.zip` backups.

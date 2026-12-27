@@ -56,6 +56,7 @@ import com.jobproof.app.data.PhotoTag
 import com.jobproof.app.data.RoomCondition
 import com.jobproof.app.ui.components.AppTab
 import com.jobproof.app.ui.components.FloatingGlassTabBar
+import com.jobproof.app.ui.components.GhostCameraScreen
 import com.jobproof.app.ui.components.PhotoDetailEditorOverlay
 import com.jobproof.app.ui.screens.ExportPdfScreen
 import com.jobproof.app.ui.screens.JobDetailScreen
@@ -469,6 +470,8 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
   var pendingTemplate by remember { mutableStateOf<JobTemplate?>(null) }
   var editingJob by remember { mutableStateOf<Job?>(null) }
   var activePhotoEditor by remember { mutableStateOf<PhotoItem?>(null) }
+  var showGhostCamera by remember { mutableStateOf(false) }
+  var pendingGhostRef by remember { mutableStateOf<PhotoItem?>(null) }
 
   // Camera capture pending context
   var pendingCaptureJobId by remember { mutableStateOf<String?>(null) }
@@ -501,10 +504,7 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
     ActivityResultContracts.RequestPermission()
   ) { granted ->
     if (granted) {
-      val file = viewModel.photoStorage.createTempCameraFile()
-      pendingCaptureFile = file
-      val uri = viewModel.photoStorage.uriForFile(file)
-      cameraLauncher.launch(uri)
+      showGhostCamera = true
     } else {
       showMessage("Camera permission is needed to take job photos.")
     }
@@ -572,19 +572,25 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
     }
   }
 
-  fun launchCameraFor(jobId: String, room: String, tag: PhotoTag) {
+  fun launchCameraFor(jobId: String, room: String, tag: PhotoTag, ghostRef: PhotoItem? = null) {
     pendingCaptureJobId = jobId
     pendingCaptureRoom = room
     pendingCaptureTag = tag
+    pendingGhostRef = ghostRef
     val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
       PackageManager.PERMISSION_GRANTED
     if (hasPerm) {
-      val file = viewModel.photoStorage.createTempCameraFile()
-      pendingCaptureFile = file
-      cameraLauncher.launch(viewModel.photoStorage.uriForFile(file))
+      showGhostCamera = true
     } else {
       cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
+  }
+
+  fun launchSystemCameraFallback() {
+    showGhostCamera = false
+    val file = viewModel.photoStorage.createTempCameraFile()
+    pendingCaptureFile = file
+    cameraLauncher.launch(viewModel.photoStorage.uriForFile(file))
   }
 
   fun launchGalleryFor(jobId: String, room: String, tag: PhotoTag) {
@@ -595,8 +601,12 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
   }
 
   // Proper Android back navigation (never closes app unexpectedly!)
-  BackHandler(enabled = activePhotoEditor != null || showNewJobSheet || route != Route.Tabs || selectedTab != AppTab.JOBS) {
+  BackHandler(enabled = showGhostCamera || activePhotoEditor != null || showNewJobSheet || route != Route.Tabs || selectedTab != AppTab.JOBS) {
     when {
+      showGhostCamera -> {
+        showGhostCamera = false
+        pendingGhostRef = null
+      }
       activePhotoEditor != null -> activePhotoEditor = null
       showNewJobSheet -> {
         showNewJobSheet = false
@@ -742,7 +752,7 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
                   route = Route.Tabs
                   showMessage("Job deleted")
                 },
-                onCapturePhoto = { room, tag -> launchCameraFor(job.id, room, tag) },
+                onCapturePhoto = { room, tag, ghostRef -> launchCameraFor(job.id, room, tag, ghostRef) },
                 onPickGallery = { room, tag -> launchGalleryFor(job.id, room, tag) },
                 onOpenPhoto = { photo -> activePhotoEditor = photo },
                 onSharePairImage = { pair ->
@@ -808,6 +818,31 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
             }
           }
         }
+      }
+
+      // Full-screen Apple Camera-style Ghost Overlay viewfinder
+      if (showGhostCamera && pendingCaptureJobId != null) {
+        GhostCameraScreen(
+          room = pendingCaptureRoom,
+          tag = pendingCaptureTag,
+          ghostPhoto = pendingGhostRef,
+          photoStorage = viewModel.photoStorage,
+          onPhotoCaptured = { file ->
+            val jobId = pendingCaptureJobId ?: return@GhostCameraScreen
+            val (lat, lon) = viewModel.getLastKnownLocationIfAllowed()
+            viewModel.saveCapturedPhoto(jobId, file, pendingCaptureRoom, pendingCaptureTag, lat, lon) { ok ->
+              showMessage(if (ok) "Saved ${pendingCaptureTag.label} photo" else "Could not save photo")
+            }
+            showGhostCamera = false
+            pendingGhostRef = null
+          },
+          onUseSystemCamera = { launchSystemCameraFallback() },
+          onError = { msg -> showMessage(msg) },
+          onDismiss = {
+            showGhostCamera = false
+            pendingGhostRef = null
+          }
+        )
       }
 
       // Full-screen Apple Photos-style editor + finger markup
