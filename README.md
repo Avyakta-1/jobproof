@@ -106,6 +106,20 @@ Requires Java 17 and Android SDK `platforms;android-36` + `build-tools;36.1.0`. 
 
 ---
 
+## Support Publishing to App Store & Google Play
+
+JobProof is **free forever** with zero ads, zero tracking, and zero server costs.
+
+Right now it's shared directly on GitHub because app stores charge developer fees:
+
+- **Google Play Store:** `$25` one-time fee
+- **Apple App Store:** `$99 / year` fee
+- **JobProof servers & ads:** `$0` (stays offline and ad-free forever)
+
+If JobProof saves you time and you'd like to help chip in so everyone can install it easily from the **Google Play Store** and **Apple App Store**, every small contribution helps cover those store fees. A direct donation link is being added soon — in the meantime, starring the repo or opening an issue to say you'd like to support makes a huge difference!
+
+---
+
 ## Project Docs
 
 - [Changelog](CHANGELOG.md)
