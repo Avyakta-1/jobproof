@@ -10,7 +10,7 @@ Built for cleaners, handymen, landlords, renters, auto detailers, and everyday w
 
 Download the signed release APK from the latest GitHub release:
 
-- **[Download JobProof v1.2.0 (Android APK)](https://github.com/Avyakta-1/jobproof/releases/tag/v1.2.0)**
+- **[Download JobProof v1.2.1 (Android APK)](https://github.com/Avyakta-1/jobproof/releases/tag/v1.2.1)**
 - Supports **Android 8.0+** (`minSdk = 26`, `targetSdk = 36`)
 - No account, no subscription, no ads, and **no `INTERNET` permission**
 

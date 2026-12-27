@@ -281,7 +281,7 @@ fun SettingsScreen(
             icon = Icons.Rounded.Favorite,
             iconBg = Color(0xFFFF2D55),
             title = "Free for Everyone",
-            subtitle = "Version 1.2.0 · Built for everyday work."
+            subtitle = "Version 1.2.1 · Built for everyday work."
           )
         }
       }
