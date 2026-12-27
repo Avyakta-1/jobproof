@@ -1,0 +1,2 @@
+- Prepared repository for F-Droid reproducible source builds (disabled encrypted dependency metadata block and added Fastlane metadata).
+- Includes Ghost "Before" Overlay Camera, executive PDF cover page with Page X of Y footers, uploadable signatures with paper-background cleanup, privacy blur, and .zip backup/restore.

@@ -1,0 +1,20 @@
+JobProof turns job photos into clean, timestamped PDF reports in under a minute — 100% free, offline, and private.
+
+Built for cleaners, handymen, landlords, renters, auto detailers, and everyday work.
+
+Features:
+• Ghost "Before" Overlay Camera (CameraX) — line up After photos at the exact same angle with an adjustable translucent overlay and 3×3 grid.
+• Executive PDF Reports with Live Preview — optional cover page with hero photo, 4-card scorecard, color-coded room overview, and exact Page X of Y footers.
+• Three Report Layouts — Before & After side-by-side pairs, Room Grid gallery, and Issue List (with critical issues sorted first).
+• Draw or Upload Signatures — sign on screen or upload a photo of ink on white paper; JobProof automatically removes the background and trims blank edges offline.
+• Photo Markup & Privacy Blur — pen, arrow, circle, and permanent pixelated blur to hide faces or license plates.
+• 1-Tap Share as Before/After PNG — share clean side-by-side comparison cards over WhatsApp, SMS, or email.
+• Room Condition Ratings — mark rooms as Good, Fair, Issue, or Fixed.
+• Branding & Templates — add your business name, contact line, and logo, and use 6 built-in checklists or create custom ones.
+• Backup & Restore — export and restore full .zip archives (jobs, photos, signatures, templates) to your own Files or Drive.
+
+Privacy:
+• Zero INTERNET permission
+• No login or account required
+• No ads, no analytics, no tracking SDKs
+• MIT open-source license

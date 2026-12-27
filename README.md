@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Avyakta-1/jobproof/releases/tag/v1.3.0"><strong>Download JobProof v1.3.0 APK (Android) →</strong></a>
+  <a href="https://github.com/Avyakta-1/jobproof/releases/tag/v1.3.1"><strong>Download JobProof v1.3.1 APK (Android) →</strong></a>
 </p>
 
 ---
@@ -49,7 +49,7 @@
 
 ---
 
-## Everything Included in `v1.3.0`
+## Everything Included in `v1.3.1`
 
 - **Ghost "Before" Overlay Camera:** Built-in CameraX viewfinder shows a faint, adjustable copy of the matching `Before` photo (`8%–75%` opacity) so your `After` shot lines up at the exact same angle. Includes a 3×3 grid, flash cycle, tap-to-focus, lens switch, and system camera fallback.
 - **Executive PDF Reports with Live Preview:** See Page 1 rendered live before sharing. Includes an optional **Cover Page** (logo, hero photo with smart portrait framing, 4-card scorecard, and color-coded room overview table) plus exact **`Page X of Y`** audit footers.
@@ -68,7 +68,7 @@
 
 ## Install on Android (1 Minute)
 
-1. Open the **[latest release (`v1.3.0`)](https://github.com/Avyakta-1/jobproof/releases/tag/v1.3.0)** on your phone.
+1. Open the **[latest release (`v1.3.1`)](https://github.com/Avyakta-1/jobproof/releases/tag/v1.3.1)** on your phone.
 2. Tap **`JobProof-v1.3.0-android.apk`** to download (`16.5 MB`, Android 8.0+).
 3. Open the downloaded file and allow installs from your browser or Files app if prompted.
 

@@ -2,6 +2,12 @@
 
 All notable changes to **JobProof** are documented here.
 
+## [1.3.1] — 2026-12-27
+### Added
+- F-Droid readiness: disabled encrypted Google dependency metadata block (`dependenciesInfo.includeInApk = false`, `includeInBundle = false`).
+- Added Fastlane Android metadata (`title`, `short_description`, `full_description`, `changelogs/6.txt`, and `512×512` `icon.png`).
+- Added ready-to-submit F-Droid metadata recipe (`fdroid/com.jobproof.app.yml`).
+
 ## [1.3.0] — 2026-12-27
 ### Added
 - In-app **CameraX Ghost "Before" Overlay Camera** (`GhostCameraScreen`) for matching **After** shots to the exact same angle as **Before** shots.

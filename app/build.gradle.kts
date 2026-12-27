@@ -12,8 +12,14 @@ android {
     applicationId = "com.jobproof.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 5
-    versionName = "1.3.0"
+    versionCode = 6
+    versionName = "1.3.1"
+  }
+
+  dependenciesInfo {
+    // Disables encrypted Google dependency metadata block for reproducible F-Droid builds
+    includeInApk = false
+    includeInBundle = false
   }
 
   val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")

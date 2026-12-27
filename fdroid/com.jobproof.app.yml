@@ -1,0 +1,28 @@
+Categories:
+  - Productivity
+  - Graphics
+License: MIT
+AuthorName: Avyakta
+WebSite: https://github.com/Avyakta-1/jobproof
+SourceCode: https://github.com/Avyakta-1/jobproof
+IssueTracker: https://github.com/Avyakta-1/jobproof/issues
+Changelog: https://github.com/Avyakta-1/jobproof/blob/main/CHANGELOG.md
+
+AutoName: JobProof
+
+RepoType: git
+Repo: https://github.com/Avyakta-1/jobproof.git
+
+Builds:
+  - versionName: 1.3.1
+    versionCode: 6
+    commit: v1.3.1
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+UpdateCheckName: v%v
+CurrentVersion: 1.3.1
+CurrentVersionCode: 6
