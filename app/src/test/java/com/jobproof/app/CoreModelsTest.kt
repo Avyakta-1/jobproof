@@ -57,4 +57,23 @@ class CoreModelsTest {
     assertNull(FormatUtils.formatCoords(null, 77.2))
     assertEquals("28.61390, 77.20900", FormatUtils.formatCoords(28.6139, 77.209))
   }
+
+  @Test
+  fun backupReminderRespectsCountAgeAndSnooze() {
+    val day = 24L * 60L * 60L * 1000L
+    val now = 100L * day
+
+    // Fewer than 2 jobs -> no reminder
+    assertEquals(false, FormatUtils.isBackupReminderDue(1, null, null, now))
+    // 2+ jobs, never backed up -> due
+    assertEquals(true, FormatUtils.isBackupReminderDue(3, null, null, now))
+    // Dismissed 2 days ago -> snoozed
+    assertEquals(false, FormatUtils.isBackupReminderDue(3, null, now - 2L * day, now))
+    // Dismissed 10 days ago -> due again
+    assertEquals(true, FormatUtils.isBackupReminderDue(3, null, now - 10L * day, now))
+    // Backed up 5 days ago -> not due
+    assertEquals(false, FormatUtils.isBackupReminderDue(5, now - 5L * day, null, now))
+    // Backed up 35 days ago -> due
+    assertEquals(true, FormatUtils.isBackupReminderDue(5, now - 35L * day, null, now))
+  }
 }

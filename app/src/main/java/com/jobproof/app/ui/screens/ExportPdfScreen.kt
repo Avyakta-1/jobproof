@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,6 +69,7 @@ import com.jobproof.app.ui.components.AppleSegmentedControl
 import com.jobproof.app.ui.components.HairlineDivider
 import com.jobproof.app.ui.components.InsetGroupedCard
 import com.jobproof.app.ui.components.SectionHeader
+import com.jobproof.app.ui.components.SignaturePadSheet
 import com.jobproof.app.ui.theme.JPTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -81,6 +83,8 @@ fun ExportPdfScreen(
   profile: BusinessProfile,
   pdfGenerator: PdfReportGenerator,
   onBack: () -> Unit,
+  onSaveSignature: (role: String, signerName: String, bitmap: Bitmap) -> Unit,
+  onRemoveSignature: (role: String) -> Unit,
   onSharePdf: (File) -> Unit,
   onSavePdf: (File) -> Unit
 ) {
@@ -93,6 +97,7 @@ fun ExportPdfScreen(
   var burnTimestamp by remember { mutableStateOf(profile.burnTimestampOnExport) }
   var includeLocation by remember { mutableStateOf(profile.includeLocationInReport) }
   var showFooter by remember { mutableStateOf(profile.showFooterCredit) }
+  var activeSignatureRole by remember { mutableStateOf<String?>(null) }
 
   var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
   var previewFileSize by remember { mutableStateOf<Long?>(null) }
@@ -111,7 +116,7 @@ fun ExportPdfScreen(
     )
   }
 
-  LaunchedEffect(options, photos, profile) {
+  LaunchedEffect(options, photos, profile, job.providerSignaturePath, job.clientSignaturePath, job.roomConditions, job.signedAt) {
     isRendering = true
     val result = withContext(Dispatchers.IO) {
       runCatching {
@@ -286,6 +291,28 @@ fun ExportPdfScreen(
           }
         }
 
+        // Sign-Off & Signatures
+        item {
+          Column {
+            SectionHeader("Signatures (Optional)")
+            InsetGroupedCard {
+              SignatureRow(
+                title = "Your Signature",
+                signerName = job.providerSignerName.ifBlank { profile.businessName },
+                signed = !job.providerSignaturePath.isNullOrBlank(),
+                onClick = { activeSignatureRole = "provider" }
+              )
+              HairlineDivider(16)
+              SignatureRow(
+                title = "Client / Tenant Signature",
+                signerName = job.clientSignerName.ifBlank { job.clientName },
+                signed = !job.clientSignaturePath.isNullOrBlank(),
+                onClick = { activeSignatureRole = "client" }
+              )
+            }
+          }
+        }
+
         // Report options
         item {
           Column {
@@ -381,6 +408,73 @@ fun ExportPdfScreen(
           }
         }
       }
+    }
+  }
+
+  val sigRole = activeSignatureRole
+  if (sigRole != null) {
+    val isProvider = sigRole == "provider"
+    SignaturePadSheet(
+      title = if (isProvider) "Your Signature" else "Client / Tenant Signature",
+      initialName = if (isProvider) {
+        job.providerSignerName.ifBlank { profile.businessName }
+      } else {
+        job.clientSignerName.ifBlank { job.clientName }
+      },
+      nameLabel = if (isProvider) "Your name" else "Client or tenant name",
+      onDismiss = { activeSignatureRole = null },
+      onSave = { name, bmp ->
+        onSaveSignature(sigRole, name, bmp)
+        activeSignatureRole = null
+      },
+      onClearExisting = if (
+        (isProvider && !job.providerSignaturePath.isNullOrBlank()) ||
+        (!isProvider && !job.clientSignaturePath.isNullOrBlank())
+      ) {
+        {
+          onRemoveSignature(sigRole)
+          activeSignatureRole = null
+        }
+      } else null
+    )
+  }
+}
+
+@Composable
+private fun SignatureRow(
+  title: String,
+  signerName: String,
+  signed: Boolean,
+  onClick: () -> Unit
+) {
+  val colors = JPTheme.colors
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(onClick = onClick)
+      .padding(horizontal = 16.dp, vertical = 12.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Icon(
+      imageVector = if (signed) Icons.Rounded.CheckCircle else Icons.Rounded.Draw,
+      contentDescription = null,
+      tint = if (signed) colors.afterColor else colors.accent,
+      modifier = Modifier.size(21.dp)
+    )
+    Spacer(modifier = Modifier.width(12.dp))
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+        color = colors.labelPrimary
+      )
+      Text(
+        text = if (signed) {
+          if (signerName.isNotBlank()) "Signed by $signerName · Tap to re-sign" else "Signed · Tap to re-sign"
+        } else "Tap to sign on screen",
+        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+        color = if (signed) colors.afterColor else colors.labelSecondary
+      )
     }
   }
 }

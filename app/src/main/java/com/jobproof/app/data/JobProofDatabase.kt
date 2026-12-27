@@ -22,8 +22,14 @@ class JobProofDatabase(context: Context) :
         address TEXT NOT NULL,
         template_id TEXT NOT NULL,
         rooms_json TEXT NOT NULL,
+        room_conditions_json TEXT NOT NULL DEFAULT '{}',
         notes TEXT NOT NULL,
         status TEXT NOT NULL,
+        provider_sig_path TEXT,
+        provider_signer_name TEXT NOT NULL DEFAULT '',
+        client_sig_path TEXT,
+        client_signer_name TEXT NOT NULL DEFAULT '',
+        signed_at INTEGER,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       )
@@ -78,21 +84,38 @@ class JobProofDatabase(context: Context) :
     db.setForeignKeyConstraintsEnabled(true)
   }
 
-  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    if (oldVersion < 2) {
+      db.execSQL("ALTER TABLE jobs ADD COLUMN room_conditions_json TEXT NOT NULL DEFAULT '{}'")
+      db.execSQL("ALTER TABLE jobs ADD COLUMN provider_sig_path TEXT")
+      db.execSQL("ALTER TABLE jobs ADD COLUMN provider_signer_name TEXT NOT NULL DEFAULT ''")
+      db.execSQL("ALTER TABLE jobs ADD COLUMN client_sig_path TEXT")
+      db.execSQL("ALTER TABLE jobs ADD COLUMN client_signer_name TEXT NOT NULL DEFAULT ''")
+      db.execSQL("ALTER TABLE jobs ADD COLUMN signed_at INTEGER")
+    }
+  }
 
   // --- Jobs ---
 
   fun getAllJobs(): List<Job> {
     val list = mutableListOf<Job>()
     readableDatabase.rawQuery(
-      "SELECT id, title, client_name, address, template_id, rooms_json, notes, status, created_at, updated_at FROM jobs ORDER BY updated_at DESC",
+      """
+      SELECT id, title, client_name, address, template_id, rooms_json, room_conditions_json,
+             notes, status, provider_sig_path, provider_signer_name,
+             client_sig_path, client_signer_name, signed_at, created_at, updated_at
+      FROM jobs ORDER BY updated_at DESC
+      """.trimIndent(),
       null
     ).use { cursor ->
       while (cursor.moveToNext()) {
         val rooms = runCatching {
           json.decodeFromString<List<String>>(cursor.getString(5))
         }.getOrDefault(listOf("General"))
-        val status = JobStatus.entries.firstOrNull { it.name == cursor.getString(7) }
+        val conditions = runCatching {
+          json.decodeFromString<Map<String, RoomCondition>>(cursor.getString(6))
+        }.getOrDefault(emptyMap())
+        val status = JobStatus.entries.firstOrNull { it.name == cursor.getString(8) }
           ?: JobStatus.IN_PROGRESS
         list.add(
           Job(
@@ -102,10 +125,16 @@ class JobProofDatabase(context: Context) :
             address = cursor.getString(3),
             templateId = cursor.getString(4),
             rooms = rooms.ifEmpty { listOf("General") },
-            notes = cursor.getString(6),
+            roomConditions = conditions,
+            notes = cursor.getString(7),
             status = status,
-            createdAt = cursor.getLong(8),
-            updatedAt = cursor.getLong(9)
+            providerSignaturePath = if (cursor.isNull(9)) null else cursor.getString(9),
+            providerSignerName = cursor.getString(10),
+            clientSignaturePath = if (cursor.isNull(11)) null else cursor.getString(11),
+            clientSignerName = cursor.getString(12),
+            signedAt = if (cursor.isNull(13)) null else cursor.getLong(13),
+            createdAt = cursor.getLong(14),
+            updatedAt = cursor.getLong(15)
           )
         )
       }
@@ -121,8 +150,14 @@ class JobProofDatabase(context: Context) :
       put("address", job.address)
       put("template_id", job.templateId)
       put("rooms_json", json.encodeToString(job.rooms))
+      put("room_conditions_json", json.encodeToString(job.roomConditions))
       put("notes", job.notes)
       put("status", job.status.name)
+      if (job.providerSignaturePath != null) put("provider_sig_path", job.providerSignaturePath) else putNull("provider_sig_path")
+      put("provider_signer_name", job.providerSignerName)
+      if (job.clientSignaturePath != null) put("client_sig_path", job.clientSignaturePath) else putNull("client_sig_path")
+      put("client_signer_name", job.clientSignerName)
+      if (job.signedAt != null) put("signed_at", job.signedAt) else putNull("signed_at")
       put("created_at", job.createdAt)
       put("updated_at", job.updatedAt)
     }
@@ -277,6 +312,6 @@ class JobProofDatabase(context: Context) :
 
   companion object {
     private const val DB_NAME = "jobproof.db"
-    private const val DB_VERSION = 1
+    private const val DB_VERSION = 2
   }
 }

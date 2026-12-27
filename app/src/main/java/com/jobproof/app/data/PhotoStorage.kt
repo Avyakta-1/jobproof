@@ -121,6 +121,20 @@ class PhotoStorage(private val context: Context) {
     if (logoFile.exists()) logoFile.delete()
   }
 
+  fun saveSignature(bitmap: Bitmap, jobId: String, role: String): String {
+    val jobDir = File(photosRoot, jobId).apply { mkdirs() }
+    val sigFile = File(jobDir, "sig_${role}.png")
+    FileOutputStream(sigFile).use { out ->
+      bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+    }
+    return sigFile.absolutePath
+  }
+
+  fun deleteSignatureFile(path: String?) {
+    if (path.isNullOrBlank()) return
+    runCatching { File(path).delete() }
+  }
+
   fun loadThumbnail(path: String): Bitmap? {
     thumbCache.get(path)?.let { if (!it.isRecycled) return it }
     val file = File(path)

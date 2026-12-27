@@ -54,6 +54,10 @@ class BackupManager(
           addFileToZip(zip, File(photo.filePath), "media/${photo.jobId}/${photo.id}.jpg")
           addFileToZip(zip, File(photo.thumbPath), "media/${photo.jobId}/${photo.id}_thumb.jpg")
         }
+        jobs.forEach { job ->
+          job.providerSignaturePath?.let { addFileToZip(zip, File(it), "media/${job.id}/sig_provider.png") }
+          job.clientSignaturePath?.let { addFileToZip(zip, File(it), "media/${job.id}/sig_client.png") }
+        }
       }
     } ?: error("Could not open destination file")
 
@@ -93,9 +97,18 @@ class BackupManager(
 
     val loaded = manifest ?: error("Invalid backup archive (missing manifest.json)")
 
-    database.saveProfile(loaded.profile)
+    database.saveProfile(loaded.profile.copy(lastBackupAt = System.currentTimeMillis()))
     loaded.customTemplates.forEach { database.upsertTemplate(it) }
-    loaded.jobs.forEach { database.upsertJob(it) }
+    loaded.jobs.forEach { job ->
+      val pSig = File(photoStorage.photosDir(), "${job.id}/sig_provider.png")
+      val cSig = File(photoStorage.photosDir(), "${job.id}/sig_client.png")
+      database.upsertJob(
+        job.copy(
+          providerSignaturePath = if (pSig.exists()) pSig.absolutePath else null,
+          clientSignaturePath = if (cSig.exists()) cSig.absolutePath else null
+        )
+      )
+    }
 
     var restoredPhotos = 0
     loaded.photos.forEach { photo ->

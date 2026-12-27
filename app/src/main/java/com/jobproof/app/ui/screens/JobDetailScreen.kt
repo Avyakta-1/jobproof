@@ -59,6 +59,8 @@ import com.jobproof.app.data.Job
 import com.jobproof.app.data.PhotoItem
 import com.jobproof.app.data.PhotoStorage
 import com.jobproof.app.data.PhotoTag
+import com.jobproof.app.data.RoomCondition
+import com.jobproof.app.data.BeforeAfterPair
 import com.jobproof.app.ui.components.AppleSegmentedControl
 import com.jobproof.app.ui.components.BeforeAfterPairCard
 import com.jobproof.app.ui.components.EmptyStateView
@@ -83,6 +85,8 @@ fun JobDetailScreen(
   onCapturePhoto: (room: String, tag: PhotoTag) -> Unit,
   onPickGallery: (room: String, tag: PhotoTag) -> Unit,
   onOpenPhoto: (PhotoItem) -> Unit,
+  onSharePairImage: (BeforeAfterPair) -> Unit,
+  onSetRoomCondition: (room: String, condition: RoomCondition?) -> Unit,
   onOpenExport: () -> Unit
 ) {
   val colors = JPTheme.colors
@@ -274,6 +278,56 @@ fun JobDetailScreen(
           )
         }
 
+        // Room Condition Rating (shown when a specific room is selected!)
+        if (selectedRoom != "All") {
+          item {
+            val activeCondition = job.roomConditions[selectedRoom]
+            InsetGroupedCard {
+              Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                Text(
+                  text = "$selectedRoom condition (optional)",
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                  color = colors.labelSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                  RoomCondition.entries.forEach { cond ->
+                    val selected = activeCondition == cond
+                    val cColor = when (cond) {
+                      RoomCondition.GOOD -> colors.afterColor
+                      RoomCondition.FAIR -> colors.beforeColor
+                      RoomCondition.ISSUE -> colors.issueColor
+                      RoomCondition.FIXED -> colors.detailColor
+                    }
+                    Box(
+                      modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (selected) cColor else colors.surfaceSubtle)
+                        .clickable { onSetRoomCondition(selectedRoom, if (selected) null else cond) }
+                        .padding(vertical = 7.dp),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Text(
+                        text = cond.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                          fontWeight = FontWeight.SemiBold,
+                          fontSize = 11.5.sp
+                        ),
+                        color = if (selected) Color.White else colors.labelSecondary,
+                        maxLines = 1
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
         if (filteredPhotos.isEmpty()) {
           item {
             InsetGroupedCard {
@@ -288,13 +342,15 @@ fun JobDetailScreen(
           items(pairs.withIndex().toList(), key = { (idx, p) -> "${p.room}_$idx" }) { (_, pair) ->
             BeforeAfterPairCard(
               pair = pair,
+              roomCondition = job.roomConditions[pair.room],
               photoStorage = photoStorage,
               onPhotoClick = onOpenPhoto,
               onAddMissing = { room, tag ->
                 captureRoom = room
                 captureTag = tag
                 onCapturePhoto(room, tag)
-              }
+              },
+              onSharePairImage = { onSharePairImage(pair) }
             )
           }
           if (otherPhotos.isNotEmpty()) {

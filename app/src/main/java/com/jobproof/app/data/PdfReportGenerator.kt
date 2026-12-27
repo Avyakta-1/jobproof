@@ -60,6 +60,7 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
       PdfLayout.PUNCH_LIST -> renderPunchList(state, contentW, maxY, job, photos, options)
     }
 
+    drawSignatureBlockIfPresent(state, contentW, maxY, job)
     state.finishCurrentPage()
     FileOutputStream(outFile).use { pdf.writeTo(it) }
     pdf.close()
@@ -95,7 +96,7 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
         pager.startNewPage()
       }
       if (pair.room != lastRoom || pager.y <= pageMargin + 38f) {
-        pager.y = drawSectionLabel(pager.canvas, pair.room, pager.y, contentW)
+        pager.y = drawSectionLabel(pager.canvas, pair.room, pager.y, contentW, job.roomConditions[pair.room])
         lastRoom = pair.room
       }
 
@@ -150,7 +151,7 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
       val roomPhotos = photos.filter { it.room == room }
       if (roomPhotos.isEmpty()) continue
       if (pager.y + 190f > maxY) pager.startNewPage()
-      pager.y = drawSectionLabel(pager.canvas, "$room (${roomPhotos.size})", pager.y, contentW)
+      pager.y = drawSectionLabel(pager.canvas, "$room (${roomPhotos.size})", pager.y, contentW, job.roomConditions[room])
       drawTwoColumnGrid(pager, contentW, maxY, roomPhotos, options)
     }
   }
@@ -393,18 +394,125 @@ class PdfReportGenerator(private val photoStorage: PhotoStorage) {
     return y + 18f
   }
 
-  private fun drawSectionLabel(canvas: Canvas, title: String, y: Float, contentW: Float): Float {
+  private fun drawSectionLabel(
+    canvas: Canvas,
+    title: String,
+    y: Float,
+    contentW: Float,
+    condition: RoomCondition? = null
+  ): Float {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       color = inkPrimary
       textSize = 12f
       typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
     canvas.drawText(title, pageMargin, y + 10f, paint)
+    if (condition != null) {
+      val bg = when (condition) {
+        RoomCondition.GOOD -> afterBg
+        RoomCondition.FAIR -> beforeBg
+        RoomCondition.ISSUE -> issueBg
+        RoomCondition.FIXED -> detailBg
+      }
+      val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 6.8f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+      }
+      val tw = tp.measureText(condition.shortLabel)
+      val right = pageMargin + contentW
+      val pill = RectF(right - tw - 14f, y - 1f, right, y + 12.5f)
+      canvas.drawRoundRect(pill, 6.7f, 6.7f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg })
+      canvas.drawText(condition.shortLabel, pill.left + 7f, pill.top + 9.2f, tp)
+    }
     canvas.drawLine(
       pageMargin, y + 15f, pageMargin + contentW, y + 15f,
       Paint().apply { color = borderColor; strokeWidth = 0.6f }
     )
     return y + 23f
+  }
+
+  private fun drawSignatureBlockIfPresent(
+    pager: Pager,
+    contentW: Float,
+    maxY: Float,
+    job: Job
+  ) {
+    val hasProvider = !job.providerSignaturePath.isNullOrBlank() && File(job.providerSignaturePath).exists()
+    val hasClient = !job.clientSignaturePath.isNullOrBlank() && File(job.clientSignaturePath).exists()
+    if (!hasProvider && !hasClient) return
+
+    val blockH = 108f
+    if (pager.y + blockH > maxY) pager.startNewPage()
+    pager.y = drawSectionLabel(pager.canvas, "Sign-Off & Approval", pager.y + 4f, contentW)
+
+    val colGap = 18f
+    val colW = (contentW - colGap) / 2f
+    drawSingleSignatureBox(
+      canvas = pager.canvas,
+      rect = RectF(pageMargin, pager.y, pageMargin + colW, pager.y + 72f),
+      roleLabel = "Completed By",
+      signerName = job.providerSignerName,
+      sigPath = job.providerSignaturePath,
+      signedAt = job.signedAt
+    )
+    drawSingleSignatureBox(
+      canvas = pager.canvas,
+      rect = RectF(pageMargin + colW + colGap, pager.y, pageMargin + contentW, pager.y + 72f),
+      roleLabel = "Client / Tenant",
+      signerName = job.clientSignerName,
+      sigPath = job.clientSignaturePath,
+      signedAt = job.signedAt
+    )
+    pager.y += 84f
+  }
+
+  private fun drawSingleSignatureBox(
+    canvas: Canvas,
+    rect: RectF,
+    roleLabel: String,
+    signerName: String,
+    sigPath: String?,
+    signedAt: Long?
+  ) {
+    canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg })
+    canvas.drawRoundRect(rect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = borderColor
+      style = Paint.Style.STROKE
+      strokeWidth = 0.7f
+    })
+
+    val rolePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = inkSecondary
+      textSize = 7.5f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    canvas.drawText(roleLabel.uppercase(), rect.left + 10f, rect.top + 13f, rolePaint)
+
+    val sigBmp = sigPath?.let { p ->
+      val f = File(p)
+      if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+    }
+    if (sigBmp != null) {
+      val dst = RectF(rect.left + 10f, rect.top + 16f, rect.right - 10f, rect.bottom - 20f)
+      canvas.drawBitmap(sigBmp, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+      sigBmp.recycle()
+    }
+
+    canvas.drawLine(
+      rect.left + 10f, rect.bottom - 18f, rect.right - 10f, rect.bottom - 18f,
+      Paint().apply { color = borderColor; strokeWidth = 0.6f }
+    )
+
+    val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = inkPrimary
+      textSize = 8f
+    }
+    val label = buildList {
+      if (signerName.isNotBlank()) add(signerName)
+      if (sigBmp != null && signedAt != null) add(FormatUtils.shortDate(signedAt))
+    }.joinToString(" · ").ifBlank { if (sigBmp != null) "Signed" else "Not signed" }
+    drawSingleLineElided(canvas, label, rect.left + 10f, rect.bottom - 7f, rect.width() - 20f, namePaint)
   }
 
   private fun drawPhotoSlot(

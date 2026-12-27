@@ -19,6 +19,13 @@ enum class JobStatus(val label: String) {
   SENT("Sent")
 }
 
+enum class RoomCondition(val label: String, val shortLabel: String) {
+  GOOD("Good", "GOOD"),
+  FAIR("Fair", "FAIR"),
+  ISSUE("Issue", "ISSUE"),
+  FIXED("Fixed", "FIXED")
+}
+
 enum class PdfLayout(val title: String, val subtitle: String) {
   BEFORE_AFTER("Before & After", "Side-by-side proof paired by room"),
   ROOM_GRID("Room Grid", "Clean 2-column gallery grouped by room"),
@@ -62,7 +69,10 @@ data class BusinessProfile(
   val showFooterCredit: Boolean = true,
   val defaultPaperSize: String = PaperSize.A4.name,
   val defaultQuality: String = PdfQuality.STANDARD.name,
-  val themeMode: String = ThemeMode.SYSTEM.name
+  val themeMode: String = ThemeMode.SYSTEM.name,
+  val lastOpenJobId: String? = null,
+  val lastBackupAt: Long? = null,
+  val backupReminderDismissedAt: Long? = null
 ) {
   val paperSizeEnum: PaperSize
     get() = PaperSize.entries.firstOrNull { it.name == defaultPaperSize } ?: PaperSize.A4
@@ -82,8 +92,14 @@ data class Job(
   val address: String = "",
   val templateId: String = "",
   val rooms: List<String> = listOf("General"),
+  val roomConditions: Map<String, RoomCondition> = emptyMap(),
   val notes: String = "",
   val status: JobStatus = JobStatus.IN_PROGRESS,
+  val providerSignaturePath: String? = null,
+  val providerSignerName: String = "",
+  val clientSignaturePath: String? = null,
+  val clientSignerName: String = "",
+  val signedAt: Long? = null,
   val createdAt: Long = System.currentTimeMillis(),
   val updatedAt: Long = System.currentTimeMillis()
 )
@@ -174,5 +190,18 @@ object FormatUtils {
       PdfQuality.HIGH -> 380_000L
     }
     return 65_000L + (photoCount * perPhotoEstimate)
+  }
+
+  fun isBackupReminderDue(
+    jobCount: Int,
+    lastBackupAt: Long?,
+    dismissedAt: Long?,
+    nowMillis: Long = System.currentTimeMillis()
+  ): Boolean {
+    if (jobCount < 2) return false
+    val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
+    val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
+    if (dismissedAt != null && (nowMillis - dismissedAt) < sevenDaysMs) return false
+    return lastBackupAt == null || (nowMillis - lastBackupAt) >= thirtyDaysMs
   }
 }

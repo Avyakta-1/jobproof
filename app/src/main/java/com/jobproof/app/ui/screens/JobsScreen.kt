@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
@@ -68,6 +69,9 @@ fun JobsScreen(
   photosByJob: Map<String, List<PhotoItem>>,
   templates: List<JobTemplate>,
   photoStorage: PhotoStorage,
+  showBackupReminder: Boolean,
+  onBackupNow: () -> Unit,
+  onDismissBackupReminder: () -> Unit,
   onOpenJob: (Job) -> Unit,
   onQuickStartTemplate: (JobTemplate) -> Unit,
   onNewJob: () -> Unit
@@ -188,6 +192,63 @@ fun JobsScreen(
               modifier = Modifier
                 .size(18.dp)
                 .clickable { query = "" }
+            )
+          }
+        }
+      }
+    }
+
+    // Calm Backup Reminder Banner (when 2+ jobs & no backup in 30 days)
+    if (showBackupReminder) {
+      item {
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(16.dp),
+          color = colors.accentSoft,
+          border = BorderStroke(0.5.dp, colors.accent.copy(alpha = 0.3f))
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Archive,
+              contentDescription = null,
+              tint = colors.accent,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Save a backup?",
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                color = colors.labelPrimary
+              )
+              Text(
+                text = "Keep a .zip copy in Drive or Files in case you switch phones.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.labelSecondary
+              )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Backup",
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              color = colors.accent,
+              modifier = Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onBackupNow)
+                .padding(horizontal = 8.dp, vertical = 5.dp)
+            )
+            Icon(
+              imageVector = Icons.Rounded.Close,
+              contentDescription = "Dismiss",
+              tint = colors.labelSecondary,
+              modifier = Modifier
+                .size(18.dp)
+                .clickable(onClick = onDismissBackupReminder)
             )
           }
         }

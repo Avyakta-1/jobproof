@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,6 +47,7 @@ import com.jobproof.app.data.FormatUtils
 import com.jobproof.app.data.PhotoItem
 import com.jobproof.app.data.PhotoStorage
 import com.jobproof.app.data.PhotoTag
+import com.jobproof.app.data.RoomCondition
 import com.jobproof.app.ui.theme.JPTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -172,9 +174,11 @@ fun PhotoGridCard(
 @Composable
 fun BeforeAfterPairCard(
   pair: BeforeAfterPair,
+  roomCondition: RoomCondition? = null,
   photoStorage: PhotoStorage,
   onPhotoClick: (PhotoItem) -> Unit,
   onAddMissing: (room: String, tag: PhotoTag) -> Unit,
+  onSharePairImage: (() -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
   val colors = JPTheme.colors
@@ -185,11 +189,57 @@ fun BeforeAfterPairCard(
     border = BorderStroke(0.5.dp, colors.separator)
   ) {
     Column(modifier = Modifier.padding(12.dp)) {
-      Text(
-        text = pair.room,
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-        color = colors.labelPrimary
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Text(
+            text = pair.room,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.labelPrimary
+          )
+          if (roomCondition != null) {
+            val cColor = when (roomCondition) {
+              RoomCondition.GOOD -> colors.afterColor
+              RoomCondition.FAIR -> colors.beforeColor
+              RoomCondition.ISSUE -> colors.issueColor
+              RoomCondition.FIXED -> colors.detailColor
+            }
+            TagPill(text = roomCondition.shortLabel, color = cColor)
+          }
+        }
+        if (onSharePairImage != null && (pair.before != null || pair.after != null)) {
+          Row(
+            modifier = Modifier
+              .clip(RoundedCornerShape(99.dp))
+              .background(colors.accentSoft)
+              .clickable(onClick = onSharePairImage)
+              .padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.IosShare,
+              contentDescription = "Share pair image",
+              tint = colors.accent,
+              modifier = Modifier.size(13.dp)
+            )
+            Text(
+              text = "Share",
+              style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.5.sp
+              ),
+              color = colors.accent
+            )
+          }
+        }
+      }
       Spacer(modifier = Modifier.height(8.dp))
       Row(
         modifier = Modifier.fillMaxWidth(),

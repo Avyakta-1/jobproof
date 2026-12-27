@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
       database = app.database,
       photoStorage = app.photoStorage,
       pdfGenerator = app.pdfGenerator,
+      pairImageRenderer = app.pairImageRenderer,
       backupManager = app.backupManager
     )
 

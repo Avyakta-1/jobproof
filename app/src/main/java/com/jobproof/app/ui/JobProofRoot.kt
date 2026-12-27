@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.jobproof.app.data.BackupManager
+import com.jobproof.app.data.BeforeAfterImageRenderer
+import com.jobproof.app.data.BeforeAfterPair
 import com.jobproof.app.data.BuiltInTemplates
 import com.jobproof.app.data.BusinessProfile
 import com.jobproof.app.data.FormatUtils
@@ -51,6 +53,7 @@ import com.jobproof.app.data.PdfReportGenerator
 import com.jobproof.app.data.PhotoItem
 import com.jobproof.app.data.PhotoStorage
 import com.jobproof.app.data.PhotoTag
+import com.jobproof.app.data.RoomCondition
 import com.jobproof.app.ui.components.AppTab
 import com.jobproof.app.ui.components.FloatingGlassTabBar
 import com.jobproof.app.ui.components.PhotoDetailEditorOverlay
@@ -84,6 +87,7 @@ class JobProofViewModel(
   private val database: JobProofDatabase,
   val photoStorage: PhotoStorage,
   val pdfGenerator: PdfReportGenerator,
+  val pairImageRenderer: BeforeAfterImageRenderer,
   private val backupManager: BackupManager
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -100,6 +104,9 @@ class JobProofViewModel(
   private val _profile = MutableStateFlow(BusinessProfile())
   val profile: StateFlow<BusinessProfile> = _profile.asStateFlow()
 
+  private val _isLoaded = MutableStateFlow(false)
+  val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
+
   init {
     reloadAll()
   }
@@ -114,6 +121,7 @@ class JobProofViewModel(
       _photosByJob.value = allPhotos
       _customTemplates.value = loadedTemplates
       _profile.value = loadedProfile
+      _isLoaded.value = true
     }
   }
 
@@ -314,9 +322,74 @@ class JobProofViewModel(
     }
   }
 
+  fun setRoomCondition(jobId: String, room: String, condition: RoomCondition?) {
+    val target = _jobs.value.firstOrNull { it.id == jobId } ?: return
+    val nextMap = target.roomConditions.toMutableMap().apply {
+      if (condition == null) remove(room) else put(room, condition)
+    }
+    updateJob(target.copy(roomConditions = nextMap))
+  }
+
+  fun saveSignature(jobId: String, role: String, signerName: String, bitmap: Bitmap) {
+    val target = _jobs.value.firstOrNull { it.id == jobId } ?: return
+    scope.launch {
+      val path = photoStorage.saveSignature(bitmap, jobId, role)
+      bitmap.recycle()
+      val now = System.currentTimeMillis()
+      val updated = if (role == "provider") {
+        target.copy(providerSignaturePath = path, providerSignerName = signerName, signedAt = now, updatedAt = now)
+      } else {
+        target.copy(clientSignaturePath = path, clientSignerName = signerName, signedAt = now, updatedAt = now)
+      }
+      database.upsertJob(updated)
+      _jobs.value = _jobs.value.map { if (it.id == updated.id) updated else it }
+        .sortedByDescending { it.updatedAt }
+    }
+  }
+
+  fun removeSignature(jobId: String, role: String) {
+    val target = _jobs.value.firstOrNull { it.id == jobId } ?: return
+    scope.launch {
+      val updated = if (role == "provider") {
+        photoStorage.deleteSignatureFile(target.providerSignaturePath)
+        target.copy(providerSignaturePath = null, providerSignerName = "", updatedAt = System.currentTimeMillis())
+      } else {
+        photoStorage.deleteSignatureFile(target.clientSignaturePath)
+        target.copy(clientSignaturePath = null, clientSignerName = "", updatedAt = System.currentTimeMillis())
+      }
+      database.upsertJob(updated)
+      _jobs.value = _jobs.value.map { if (it.id == updated.id) updated else it }
+        .sortedByDescending { it.updatedAt }
+    }
+  }
+
+  fun setLastOpenJobId(jobId: String?) {
+    if (_profile.value.lastOpenJobId == jobId) return
+    updateProfile(_profile.value.copy(lastOpenJobId = jobId))
+  }
+
+  fun dismissBackupReminder() {
+    updateProfile(_profile.value.copy(backupReminderDismissedAt = System.currentTimeMillis()))
+  }
+
+  fun renderPairShareImage(job: Job, pair: BeforeAfterPair, onReady: (File?) -> Unit) {
+    scope.launch {
+      val file = runCatching {
+        pairImageRenderer.renderPairCard(job, pair, _profile.value, _profile.value.burnTimestampOnExport)
+      }.getOrNull()
+      withContext(Dispatchers.Main) { onReady(file) }
+    }
+  }
+
   fun exportBackup(uri: Uri, onDone: (Result<Int>) -> Unit) {
     scope.launch {
-      val res = runCatching { backupManager.exportBackupToUri(uri) }
+      val res = runCatching {
+        val count = backupManager.exportBackupToUri(uri)
+        val nextProfile = _profile.value.copy(lastBackupAt = System.currentTimeMillis())
+        database.saveProfile(nextProfile)
+        _profile.value = nextProfile
+        count
+      }
       withContext(Dispatchers.Main) { onDone(res) }
     }
   }
@@ -366,11 +439,32 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
   val photosByJob by viewModel.photosByJob.collectAsState()
   val customTemplates by viewModel.customTemplates.collectAsState()
   val profile by viewModel.profile.collectAsState()
+  val isLoaded by viewModel.isLoaded.collectAsState()
 
   val allTemplates = remember(customTemplates) { customTemplates + BuiltInTemplates.all }
 
   var selectedTab by remember { mutableStateOf(AppTab.JOBS) }
   var route by remember { mutableStateOf<Route>(Route.Tabs) }
+  var restoredLastJobOnce by remember { mutableStateOf(false) }
+
+  // Restore last open job once after initial load (fixes losing place when app is killed/reopened)
+  androidx.compose.runtime.LaunchedEffect(isLoaded) {
+    if (isLoaded && !restoredLastJobOnce) {
+      restoredLastJobOnce = true
+      val lastId = profile.lastOpenJobId
+      if (!lastId.isNullOrBlank() && jobs.any { it.id == lastId }) {
+        route = Route.JobDetail(lastId)
+      }
+    }
+  }
+
+  val showBackupReminder = remember(jobs.size, profile.lastBackupAt, profile.backupReminderDismissedAt) {
+    FormatUtils.isBackupReminderDue(
+      jobCount = jobs.size,
+      lastBackupAt = profile.lastBackupAt,
+      dismissedAt = profile.backupReminderDismissedAt
+    )
+  }
   var showNewJobSheet by remember { mutableStateOf(false) }
   var pendingTemplate by remember { mutableStateOf<JobTemplate?>(null) }
   var editingJob by remember { mutableStateOf<Job?>(null) }
@@ -510,7 +604,10 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
         pendingTemplate = null
       }
       route is Route.ExportPdf -> route = Route.JobDetail((route as Route.ExportPdf).jobId)
-      route is Route.JobDetail -> route = Route.Tabs
+      route is Route.JobDetail -> {
+        viewModel.setLastOpenJobId(null)
+        route = Route.Tabs
+      }
       selectedTab != AppTab.JOBS -> selectedTab = AppTab.JOBS
     }
   }
@@ -546,7 +643,16 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
                   photosByJob = photosByJob,
                   templates = allTemplates,
                   photoStorage = viewModel.photoStorage,
-                  onOpenJob = { job -> route = Route.JobDetail(job.id) },
+                  showBackupReminder = showBackupReminder,
+                  onBackupNow = {
+                    val fileName = "JobProof_Backup_${FormatUtils.safeFileName(FormatUtils.shortDate(System.currentTimeMillis()))}.zip"
+                    exportBackupLauncher.launch(fileName)
+                  },
+                  onDismissBackupReminder = { viewModel.dismissBackupReminder() },
+                  onOpenJob = { job ->
+                    viewModel.setLastOpenJobId(job.id)
+                    route = Route.JobDetail(job.id)
+                  },
                   onQuickStartTemplate = { tpl ->
                     pendingTemplate = tpl
                     editingJob = null
@@ -621,13 +727,17 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
                 job = job,
                 photos = photosByJob[job.id].orEmpty(),
                 photoStorage = viewModel.photoStorage,
-                onBack = { route = Route.Tabs },
+                onBack = {
+                  viewModel.setLastOpenJobId(null)
+                  route = Route.Tabs
+                },
                 onEditJob = {
                   editingJob = job
                   pendingTemplate = null
                   showNewJobSheet = true
                 },
                 onDeleteJob = {
+                  viewModel.setLastOpenJobId(null)
                   viewModel.deleteJob(job.id)
                   route = Route.Tabs
                   showMessage("Job deleted")
@@ -635,6 +745,25 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
                 onCapturePhoto = { room, tag -> launchCameraFor(job.id, room, tag) },
                 onPickGallery = { room, tag -> launchGalleryFor(job.id, room, tag) },
                 onOpenPhoto = { photo -> activePhotoEditor = photo },
+                onSharePairImage = { pair ->
+                  viewModel.renderPairShareImage(job, pair) { file ->
+                    if (file != null) {
+                      val uri = viewModel.photoStorage.uriForFile(file)
+                      val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "${job.title} - ${pair.room}")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                      }
+                      context.startActivity(Intent.createChooser(share, "Share Before & After"))
+                    } else {
+                      showMessage("Could not create image")
+                    }
+                  }
+                },
+                onSetRoomCondition = { room, condition ->
+                  viewModel.setRoomCondition(job.id, room, condition)
+                },
                 onOpenExport = { route = Route.ExportPdf(job.id) }
               )
             }
@@ -651,6 +780,14 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
                 profile = profile,
                 pdfGenerator = viewModel.pdfGenerator,
                 onBack = { route = Route.JobDetail(job.id) },
+                onSaveSignature = { role, name, bmp ->
+                  viewModel.saveSignature(job.id, role, name, bmp)
+                  showMessage("Signature saved")
+                },
+                onRemoveSignature = { role ->
+                  viewModel.removeSignature(job.id, role)
+                  showMessage("Signature removed")
+                },
                 onSharePdf = { file ->
                   viewModel.markJobSent(job.id)
                   val uri = viewModel.photoStorage.uriForFile(file)
@@ -710,6 +847,7 @@ fun JobProofRoot(viewModel: JobProofViewModel) {
               viewModel.createJob(title, client, address, notes, tplId, rooms) { created ->
                 showNewJobSheet = false
                 pendingTemplate = null
+                viewModel.setLastOpenJobId(created.id)
                 route = Route.JobDetail(created.id)
               }
             } else {

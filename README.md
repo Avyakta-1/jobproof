@@ -10,7 +10,7 @@ Built for cleaners, handymen, landlords, renters, auto detailers, and everyday w
 
 Download the signed release APK from the latest GitHub release:
 
-- **[Download JobProof v1.0.0 (Android APK)](https://github.com/Avyakta-1/jobproof/releases/tag/v1.0.0)**
+- **[Download JobProof v1.1.0 (Android APK)](https://github.com/Avyakta-1/jobproof/releases/tag/v1.1.0)**
 - Supports **Android 8.0+** (`minSdk = 26`, `targetSdk = 36`)
 - No account, no subscription, no ads, and **no `INTERNET` permission**
 
@@ -18,16 +18,19 @@ Download the signed release APK from the latest GitHub release:
 
 ## What It Does
 
-- **Before & After Pairing:** Automatically matches `Before` and `After` photos side by side for each room or section.
+- **Before & After Pairing + 1-Tap Image Share:** Automatically matches `Before` and `After` photos side by side per room, and shares any pair as a crisp PNG image (perfect for WhatsApp, SMS, or Instagram).
+- **Client & Dual Signatures:** Sign directly on screen (*Completed By* + *Client / Tenant*) and embed both signatures with names and date in the PDF.
 - **Instant PDF Export with Live Preview:** See a real Page 1 preview before sharing. Switch between:
   - **Before & After** — side-by-side comparison cards by room
   - **Room Grid** — clean 2-column photo gallery grouped by room
   - **Issue List** — compact table with thumbnail, room, tag, and notes
-- **Photo Markup:** Tap any photo to draw directly with your finger (red, yellow, green + undo), add a note, change tags (`Before`, `After`, `Issue`, `Detail`), or move rooms.
+- **Photo Markup & Privacy Blur:** Draw freehand, **arrows**, **circles**, or drag a **pixelated blur box** to hide faces and license plates permanently before sharing.
+- **Room Condition Ratings:** Optional `Good`, `Fair`, `Issue`, or `Fixed` status per room shown on comparison cards and PDF headers.
 - **Timestamps & Optional GPS:** Clean date/time stamp burned onto exported PDF photos, plus optional coordinates if location permission is granted.
 - **Your Branding:** Add your business name, phone/email, and logo to the PDF header.
 - **Reusable Templates:** 6 built-in checklists (*Cleaning Turnover, Move-In / Move-Out, Repair & Handyman, Auto Detailing, Exterior & Garden, Quick Job*) plus custom template creation.
-- **Backup & Restore:** Export a full `.zip` backup of all jobs, templates, settings, and photos to Files or Google Drive — and restore anytime.
+- **Resume Where You Left Off & Backup Reminder:** Automatically reopens your last active job on relaunch and gently reminds you to export a `.zip` backup every 30 days.
+- **Backup & Restore:** Export a full `.zip` backup of all jobs, signatures, templates, settings, and photos to Files or Google Drive — and restore anytime.
 
 ---
 
